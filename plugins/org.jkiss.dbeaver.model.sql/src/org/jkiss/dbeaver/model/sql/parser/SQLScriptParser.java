@@ -125,8 +125,17 @@ public class SQLScriptParser {
             return null;
         }
         SQLDialect dialect = context.getDialect();
-        SQLTokenPredicateEvaluator predicateEvaluator = new SQLTokenPredicateEvaluator(dialect.getSkipTokenPredicates());
+        SQLTokenPredicateSet skipTokenPredicates = dialect.getSkipTokenPredicates();
         boolean isPredicateEvaluationEnabled = isPredicateEvaluationEnabled();
+        // Skipping token capture when the dialect has no predicates at all avoids creating a
+        // SQLTokenEntry (and its text) for every token of every parsed statement.
+        boolean hasSkipTokenPredicates =
+            skipTokenPredicates.getMaxPrefixLength() > 0 ||
+            skipTokenPredicates.getMaxSuffixLength() > 0 ||
+            skipTokenPredicates.hasCaptures();
+        SQLTokenPredicateEvaluator predicateEvaluator = hasSkipTokenPredicates
+            ? new SQLTokenPredicateEvaluator(skipTokenPredicates)
+            : null;
         boolean isVariablesTrackingEnabled = dialect.getScriptVariableScope() != null &&
             context.getPreferenceStore().getBoolean(SQLModelPreferences.TRACK_SCRIPT_VARIABLES);
         boolean newTokenCaptured = false;
@@ -175,8 +184,10 @@ public class SQLScriptParser {
             String delimiterText = null;
             try {
                 if (isPredicateEvaluationEnabled && tokenLength > 0 && !token.isWhitespace() && tokenType != SQLTokenType.T_COMMENT) {
-                    String tokenText = document.get(tokenOffset, tokenLength);
-                    predicateEvaluator.captureToken(new SQLTokenEntry(tokenText, tokenType, false));
+                    if (hasSkipTokenPredicates) {
+                        String tokenText = document.get(tokenOffset, tokenLength);
+                        predicateEvaluator.captureToken(new SQLTokenEntry(tokenText, tokenType, false));
+                    }
                     newTokenCaptured = true;
                 }
 
@@ -324,7 +335,9 @@ public class SQLScriptParser {
 
                 if (isPredicateEvaluationEnabled && !token.isEOF() && newTokenCaptured) {
                     newTokenCaptured = false;
-                    SQLParserActionKind actionKind = predicateEvaluator.evaluatePredicates();
+                    SQLParserActionKind actionKind = hasSkipTokenPredicates
+                        ? predicateEvaluator.evaluatePredicates()
+                        : null;
                     if (actionKind == SQLParserActionKind.BEGIN_BLOCK) {
                         // header blocks seems optional and we are in the block either way
                         while (curBlock != null && curBlock.isHeader) {
@@ -447,7 +460,9 @@ public class SQLScriptParser {
                         log.trace("Found leftover blocks in script after parsing");
                     }
 
-                    SQLTokenPredicate lastMatchedPredicate = predicateEvaluator.getLastMatchedPredicate();
+                    SQLTokenPredicate lastMatchedPredicate = predicateEvaluator == null
+                        ? null
+                        : predicateEvaluator.getLastMatchedPredicate();
                     if (lastMatchedPredicate != null && lastMatchedPredicate.getActionKind() == SQLParserActionKind.CAPTURE_COMMAND) {
                         return new SQLControlCommand(
                             context.getDataSource(),
@@ -477,7 +492,9 @@ public class SQLScriptParser {
                     hasNonCommentToken = false;
                     firstKeyword = null;
                     if (isPredicateEvaluationEnabled) {
-                        predicateEvaluator.reset();
+                        if (predicateEvaluator != null) {
+                            predicateEvaluator.reset();
+                        }
                         isControl = false;
                         hasBlocks = false;
                         hasValuableTokens = false;

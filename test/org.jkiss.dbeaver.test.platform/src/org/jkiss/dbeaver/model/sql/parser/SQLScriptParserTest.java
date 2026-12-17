@@ -1549,6 +1549,23 @@ public class SQLScriptParserTest extends DBeaverUnitTest {
         }
     }
 
+    @Test
+    public void controlTokenInsideParenthesesDoesNotSplitStatement() throws DBException {
+        String script = "SELECT (@set + 1);\nSELECT 2;\n";
+        SQLParserContext context = createParserContext(setDialect(POSTGRESQL_DIALECT_NAME), script);
+        List<SQLScriptElement> elements = SQLScriptParser.extractScriptQueries(
+            context,
+            0,
+            script.length(),
+            true,
+            false,
+            false
+        );
+        Assertions.assertEquals(1, elements.size());
+        Assertions.assertInstanceOf(SQLQuery.class, elements.get(0));
+        Assertions.assertEquals(script, elements.get(0).getText());
+    }
+
     private SQLParserContext createParserContext(SQLDialect dialect, String query) {
         return createParserContext(dialect, query, dataSourceContainer.getPreferenceStore());
     }
