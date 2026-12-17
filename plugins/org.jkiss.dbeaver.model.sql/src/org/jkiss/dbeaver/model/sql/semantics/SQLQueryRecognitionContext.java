@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2010-2025 DBeaver Corp and others
+ * Copyright (C) 2010-2026 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -25,9 +25,9 @@ import org.jkiss.dbeaver.model.sql.SQLDialect;
 import org.jkiss.dbeaver.model.sql.SQLSyntaxManager;
 import org.jkiss.dbeaver.model.stm.STMTreeNode;
 
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
-import java.util.LinkedList;
 import java.util.List;
 
 /**
@@ -52,7 +52,7 @@ public class SQLQueryRecognitionContext {
     private final SQLDialect dialect;
 
     @NotNull
-    private final Deque<SQLQueryRecognitionProblemInfo> problems = new LinkedList<>();
+    private final Deque<SQLQueryRecognitionProblemInfo> problems = new ArrayDeque<>();
 
     private boolean errorsAsWarnings = false;
 
