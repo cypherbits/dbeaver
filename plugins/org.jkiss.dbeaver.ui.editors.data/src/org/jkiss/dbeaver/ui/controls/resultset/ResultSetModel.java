@@ -1267,16 +1267,21 @@ public class ResultSetModel implements DBDResultSetModel {
         if (hasOrdering) {
             // Sort locally
             final List<DBDAttributeConstraint> orderConstraints = dataFilter.getOrderConstraints();
+            // Resolve bindings and comparator once per sort instead of on every comparison
+            final DBDAttributeBinding[] orderBindings = new DBDAttributeBinding[orderConstraints.size()];
+            for (int i = 0; i < orderBindings.length; i++) {
+                orderBindings[i] = getAttributeBinding(orderConstraints.get(i).getAttribute());
+            }
+            final Comparator<Object> comparator = columnElement.getValueHandler().getComparator();
             curRows.sort((row1, row2) -> {
                 int result = 0;
-                for (DBDAttributeConstraint co : orderConstraints) {
-                    final DBDAttributeBinding binding = getAttributeBinding(co.getAttribute());
+                for (int i = 0; i < orderBindings.length; i++) {
+                    final DBDAttributeBinding binding = orderBindings[i];
                     if (binding == null) {
                         continue;
                     }
-                    Object cell1 = getCellValue(new ResultSetCellLocation(binding, row1));
-                    Object cell2 = getCellValue(new ResultSetCellLocation(binding, row2));
-                    Comparator<Object> comparator = columnElement.getValueHandler().getComparator();
+                    Object cell1 = getCellValue(binding, row1);
+                    Object cell2 = getCellValue(binding, row2);
                     if (comparator != null) {
                         result = comparator.compare(cell1, cell2);
                     } else if (cell1 instanceof String && cell2 instanceof String) {
@@ -1285,7 +1290,7 @@ public class ResultSetModel implements DBDResultSetModel {
                         result = DBUtils.compareDataValues(cell1, cell2);
                     }
 
-                    if (co.isOrderDescending()) {
+                    if (orderConstraints.get(i).isOrderDescending()) {
                         result = -result;
                     }
                     if (result != 0) {
