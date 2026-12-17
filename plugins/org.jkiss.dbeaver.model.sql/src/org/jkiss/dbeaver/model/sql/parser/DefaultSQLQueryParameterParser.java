@@ -56,6 +56,9 @@ public class DefaultSQLQueryParameterParser {
         this.embeddedCode = context.getPreferenceStore().getBoolean(ModelPreferences.SQL_PARAMETERS_IN_EMBEDDED_CODE_ENABLED);
     }
 
+    private static final int CANDIDATE_MARKER = 1;
+    private static final int CANDIDATE_VARIABLE = 2;
+
     @Nullable
     public List<SQLQueryParameter> parseParametersAndVariables() {
         final SQLDialect sqlDialect = context.getDialect();
@@ -65,12 +68,21 @@ public class DefaultSQLQueryParameterParser {
         // The scanner uses user preferences; a dialect may require a different marker or enable it independently.
         boolean scanRawMarkers = isAnonymousParametersEnabled()
             && (!syntaxManager.isAnonymousParametersEnabled() || anonymousMark != syntaxManager.getAnonymousParameterMark());
+        boolean parametersEnabled = syntaxManager.isParametersEnabled();
+        boolean variablesEnabled = syntaxManager.isVariablesEnabled();
+        if (!parametersEnabled && !variablesEnabled) {
+            return null;
+        }
+        int candidateFlags = scanParameterCandidates(document, syntaxManager, anonymousMark, parametersEnabled);
+        if (candidateFlags == 0) {
+            return null;
+        }
         List<SQLQueryParameter> parameters = null;
-        TPRuleBasedScanner ruleScanner = context.getScanner();
-        ruleScanner.setRange(document, queryOffset, queryLength);
 
         boolean firstKeyword = true;
-        if (syntaxManager.isParametersEnabled()) {
+        if (parametersEnabled && (candidateFlags & CANDIDATE_MARKER) != 0) {
+            TPRuleBasedScanner ruleScanner = context.getScanner();
+            ruleScanner.setRange(document, queryOffset, queryLength);
             for (; ; ) {
                 TPToken token = ruleScanner.nextToken();
                 final int tokenOffset = ruleScanner.getTokenOffset();
@@ -135,7 +147,53 @@ public class DefaultSQLQueryParameterParser {
             }
         }
 
-        return parseVariables(parameters);
+        if (variablesEnabled && (candidateFlags & CANDIDATE_VARIABLE) != 0) {
+            return parseVariables(parameters);
+        }
+        return parameters;
+    }
+
+    private int scanParameterCandidates(
+        @NotNull IDocument document,
+        @NotNull SQLSyntaxManager syntaxManager,
+        char anonymousMark,
+        boolean parametersEnabled
+    ) {
+        if (queryOffset < 0 || queryLength <= 0 || queryOffset > document.getLength() - queryLength) {
+            return CANDIDATE_MARKER | CANDIDATE_VARIABLE;
+        }
+        int flags = 0;
+        int rangeEnd = queryOffset + queryLength;
+        String[] namedPrefixes = syntaxManager.getNamedParameterPrefixes();
+        try {
+            for (int i = queryOffset; i < rangeEnd; i++) {
+                char c = document.getChar(i);
+                if (c == '$' || c == '{') {
+                    flags |= parametersEnabled ? CANDIDATE_MARKER | CANDIDATE_VARIABLE : CANDIDATE_VARIABLE;
+                } else if (parametersEnabled) {
+                    if (c == anonymousMark) {
+                        flags |= CANDIDATE_MARKER;
+                    } else {
+                        for (String prefix : namedPrefixes) {
+                            if (!prefix.isEmpty() && prefix.charAt(0) == c) {
+                                flags |= CANDIDATE_MARKER;
+                                break;
+                            }
+                        }
+                    }
+                }
+                if (parametersEnabled) {
+                    if ((flags & (CANDIDATE_MARKER | CANDIDATE_VARIABLE)) == (CANDIDATE_MARKER | CANDIDATE_VARIABLE)) {
+                        break;
+                    }
+                } else if (flags != 0) {
+                    break;
+                }
+            }
+        } catch (BadLocationException e) {
+            return CANDIDATE_MARKER | CANDIDATE_VARIABLE;
+        }
+        return flags;
     }
 
     @Nullable
