@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2010-2025 DBeaver Corp and others
+ * Copyright (C) 2010-2026 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -25,8 +25,11 @@ import java.util.Set;
 
 public class SQLQuerySymbol {
     private final String name;
-    private final Set<SQLQuerySymbolEntry> entries = new HashSet<>();
-    
+    @Nullable
+    private SQLQuerySymbolEntry firstEntry;
+    @Nullable
+    private Set<SQLQuerySymbolEntry> entries;
+
     private SQLQuerySymbolClass symbolClass = SQLQuerySymbolClass.UNKNOWN;
     private SQLQuerySymbolDefinition definition = null;
 
@@ -58,6 +61,14 @@ public class SQLQuerySymbol {
 
     @NotNull
     public Collection<SQLQuerySymbolEntry> getEntries() {
+        if (this.entries == null) {
+            // Materialize on demand to preserve the live mutable collection contract for callers.
+            this.entries = new HashSet<>();
+            if (this.firstEntry != null) {
+                this.entries.add(this.firstEntry);
+                this.firstEntry = null;
+            }
+        }
         return this.entries;
     }
 
@@ -88,7 +99,27 @@ public class SQLQuerySymbol {
             throw new IllegalStateException("Cannot treat symbols '" + entry.getName() + "' as an instance of '" + this.name + "'");
         }
         
-        this.entries.add(entry);
+        if (this.entries != null) {
+            this.entries.add(entry);
+        } else if (this.firstEntry == null) {
+            this.firstEntry = entry;
+        } else if (entry != this.firstEntry
+            && (entry.hashCode() != this.firstEntry.hashCode() || !entry.equals(this.firstEntry))
+        ) {
+            this.entries = new HashSet<>(4);
+            this.entries.add(this.firstEntry);
+            this.entries.add(entry);
+            this.firstEntry = null;
+        }
+    }
+
+    private void addEntriesTo(@NotNull SQLQuerySymbol target) {
+        if (this.firstEntry != null) {
+            target.getEntries().add(this.firstEntry);
+        }
+        if (this.entries != null) {
+            target.getEntries().addAll(this.entries);
+        }
     }
 
     /**
@@ -101,9 +132,9 @@ public class SQLQuerySymbol {
         }
         
         SQLQuerySymbol result = new SQLQuerySymbol(this.name);
-        result.entries.addAll(this.entries);
-        result.entries.addAll(other.entries);
-        result.entries.forEach(e -> SQLQuerySymbolEntry.updateSymbol(e, result));
+        this.addEntriesTo(result);
+        other.addEntriesTo(result);
+        result.getEntries().forEach(e -> SQLQuerySymbolEntry.updateSymbol(e, result));
         return result;
     }
     
