@@ -141,14 +141,14 @@ public class SQLRuleScanner extends RuleBasedScanner implements TPCharacterScann
     
     private IToken tryResolveExtraToken() {
         SQLDocumentSyntaxContext syntaxContext = this.editor == null ? null : this.editor.getSyntaxContext();
-        if (syntaxContext == null) {
+        if (syntaxContext == null || syntaxContext.isEmpty()) {
             return Token.UNDEFINED;
         }
         
         int offset = this.getOffset();
         SQLQuerySymbolEntry entry = syntaxContext.findToken(offset);
         if (entry != null) {
-            int end = syntaxContext.getLastAccessedTokenOffset() + entry.getInterval().length();
+            int end = syntaxContext.getLastAccessedTokenEnd();
             if (end > offset) {
                 if (DEBUG) {
                     StringBuilder sb = new StringBuilder();
@@ -167,10 +167,13 @@ public class SQLRuleScanner extends RuleBasedScanner implements TPCharacterScann
                         }
                     }
                 }
-                return this.extraSyntaxTokens.computeIfAbsent(
-                    entry.getSymbolClass().getTokenType(),
-                    tt -> new SQLTokenAdapter(new LazyToken(tt), this)
-                );
+                SQLTokenType tokenType = entry.getSymbolClass().getTokenType();
+                IToken extraToken = this.extraSyntaxTokens.get(tokenType);
+                if (extraToken == null) {
+                    extraToken = new SQLTokenAdapter(new LazyToken(tokenType), this);
+                    this.extraSyntaxTokens.put(tokenType, extraToken);
+                }
+                return extraToken;
             } else {
                 return Token.UNDEFINED;
             }

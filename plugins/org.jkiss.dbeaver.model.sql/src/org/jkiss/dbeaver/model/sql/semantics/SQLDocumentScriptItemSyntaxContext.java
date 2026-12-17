@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2010-2024 DBeaver Corp and others
+ * Copyright (C) 2010-2026 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -19,7 +19,6 @@ package org.jkiss.dbeaver.model.sql.semantics;
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.Log;
-import org.jkiss.dbeaver.model.sql.semantics.OffsetKeyedTreeMap.NodesIterator;
 import org.jkiss.dbeaver.model.sql.semantics.model.SQLQueryModel;
 
 import java.util.List;
@@ -96,19 +95,29 @@ public class SQLDocumentScriptItemSyntaxContext {
 
     @Nullable
     public SQLTokenEntryAtOffset findToken(int offset) {
+        int[] info = new int[2];
+        SQLQuerySymbolEntry entry = this.findTokenEntry(offset, info);
+        return entry == null ? null : new SQLTokenEntryAtOffset(info[0], entry);
+    }
+
+    /**
+     * Lookup a token entry covering the given offset without allocating a wrapper object.
+     * On success fills entryOffsetOut[0] with the entry start offset and
+     * entryOffsetOut[1] with the entry length.
+     */
+    @Nullable
+    public SQLQuerySymbolEntry findTokenEntry(int offset, @NotNull int[] entryOffsetOut) {
         synchronized (this.lock) {
-            NodesIterator<SQLQuerySymbolEntry> it = entries.nodesIteratorAt(offset);
-            SQLQuerySymbolEntry entry = it.getCurrValue();
-            int entryOffset = it.getCurrOffset();
-            if (entry == null && it.prev()) {
-                entry = it.getCurrValue();
-                entryOffset = it.getCurrOffset();
+            SQLQuerySymbolEntry entry = entries.findFloor(offset, entryOffsetOut);
+            if (entry != null) {
+                int entryOffset = entryOffsetOut[0];
+                int entryLength = entry.getInterval().length();
+                if (entryOffset <= offset && entryOffset + entryLength > offset) {
+                    entryOffsetOut[1] = entryLength;
+                    return entry;
+                }
             }
-            if (entry != null && entryOffset <= offset && entryOffset + entry.getInterval().length() > offset) {
-                return new SQLTokenEntryAtOffset(entryOffset, entry);
-            } else {
-                return null;
-            }
+            return null;
         }
     }
 

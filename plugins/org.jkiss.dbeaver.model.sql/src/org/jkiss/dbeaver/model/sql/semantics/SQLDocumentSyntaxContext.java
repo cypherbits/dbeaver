@@ -46,8 +46,10 @@ public class SQLDocumentSyntaxContext {
     private SQLDocumentScriptItemSyntaxContext lastAccessedScriptItem = null;
     private int lastTokenAccessOffset = Integer.MAX_VALUE;
     private int lastAccessedTokenOffset = Integer.MAX_VALUE;
+    private int lastAccessedTokenEnd = Integer.MAX_VALUE;
     private int lastItemAccessOffset = Integer.MAX_VALUE;
     private int lastAccessedItemOffset = Integer.MAX_VALUE;
+    private final int[] tokenLookupInfo = new int[2];
 
     public SQLDocumentSyntaxContext() {
     }
@@ -88,11 +90,22 @@ public class SQLDocumentSyntaxContext {
         return result;
     }
 
+    public boolean isEmpty() {
+        return this.scriptItems.size() == 0;
+    }
+
     /**
      * Find script item from the document syntax context at the provided offset
      */
     @Nullable
     public SQLScriptItemAtOffset findScriptItem(int offset) {
+        this.resolveScriptItem(offset);
+        return this.lastAccessedScriptItem == null ?
+            null :
+            new SQLScriptItemAtOffset(this.lastAccessedItemOffset, this.lastAccessedScriptItem);
+    }
+
+    private void resolveScriptItem(int offset) {
         if (offset == this.lastItemAccessOffset) {
             // found, do nothing
         } else if (offset >= this.lastAccessedItemOffset && this.lastAccessedScriptItem != null &&
@@ -117,9 +130,6 @@ public class SQLDocumentSyntaxContext {
                 this.lastAccessedScriptItem = null;
             }
         }
-        return this.lastAccessedScriptItem == null ?
-            null :
-            new SQLScriptItemAtOffset(this.lastAccessedItemOffset, this.lastAccessedScriptItem);
     }
 
     /**
@@ -130,18 +140,32 @@ public class SQLDocumentSyntaxContext {
         if (offset == this.lastTokenAccessOffset) {
             // found, do nothing
         } else if (offset >= this.lastAccessedTokenOffset && this.lastAccessedTokenEntry != null &&
-            offset < this.lastAccessedTokenOffset + this.lastAccessedTokenEntry.getInterval().length()) {
+            offset < this.lastAccessedTokenEnd) {
             this.lastTokenAccessOffset = offset;
         } else {
-            SQLScriptItemAtOffset scriptItem = this.findScriptItem(offset);
-            SQLTokenEntryAtOffset token = scriptItem == null || scriptItem.item == null ? null : scriptItem.item.findToken(offset - scriptItem.offset);
+            this.resolveScriptItem(offset);
+            SQLQuerySymbolEntry entry = null;
+            int entryOffset = -1;
+            int entryLength = 0;
+            SQLDocumentScriptItemSyntaxContext item = this.lastAccessedScriptItem;
+            int itemOffset = this.lastAccessedItemOffset;
+            if (item != null) {
+                int[] info = this.tokenLookupInfo;
+                entry = item.findTokenEntry(offset - itemOffset, info);
+                if (entry != null) {
+                    entryOffset = info[0] + itemOffset;
+                    entryLength = info[1];
+                }
+            }
 
             this.lastTokenAccessOffset = offset;
-            if (token != null) {
-                this.lastAccessedTokenOffset = token.offset + scriptItem.offset;
-                this.lastAccessedTokenEntry = token.entry;
+            if (entry != null) {
+                this.lastAccessedTokenOffset = entryOffset;
+                this.lastAccessedTokenEnd = entryOffset + entryLength;
+                this.lastAccessedTokenEntry = entry;
             } else {
                 this.lastAccessedTokenOffset = Integer.MAX_VALUE;
+                this.lastAccessedTokenEnd = Integer.MAX_VALUE;
                 this.lastAccessedTokenEntry = null;
             }
         }
@@ -151,6 +175,10 @@ public class SQLDocumentSyntaxContext {
 
     public int getLastAccessedTokenOffset() {
         return this.lastAccessedTokenOffset;
+    }
+
+    public int getLastAccessedTokenEnd() {
+        return this.lastAccessedTokenEnd;
     }
 
     public int getLastAccessedScriptElementOffset() {
@@ -163,6 +191,7 @@ public class SQLDocumentSyntaxContext {
     public void resetLastAccessCache() {
         this.lastTokenAccessOffset = Integer.MAX_VALUE;
         this.lastAccessedTokenOffset = Integer.MAX_VALUE;
+        this.lastAccessedTokenEnd = Integer.MAX_VALUE;
         this.lastAccessedTokenEntry = null;
 
         this.lastItemAccessOffset = Integer.MAX_VALUE;

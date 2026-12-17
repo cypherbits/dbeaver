@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2010-2024 DBeaver Corp and others
+ * Copyright (C) 2010-2026 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -169,7 +169,72 @@ public class OffsetKeyedTreeMap<T> {
         NodeAndParentAtOffset<T> result = this.findImpl(position);
         return result.node.isNotSentinel() ? result.node.content : null;
     }
-    
+
+    /**
+     * Allocation-free lookup of the greatest key <= position.
+     * Stores the key offset of the returned value into offsetOut[0].
+     * Not thread-safe; callers must guard concurrent tree mutations externally.
+     */
+    @Nullable
+    public T findFloor(int position, @Nullable int[] offsetOut) {
+        Node<T> node = this.root;
+        Node<T> best = null;
+        int bestOffset = Integer.MIN_VALUE;
+        int base = 0;
+        while (node.isNotSentinel()) {
+            int nodeOffset = base + node.offset;
+            if (nodeOffset <= position) {
+                if (node.content != null) {
+                    best = node;
+                    bestOffset = nodeOffset;
+                } else {
+                    // Tombstone: find the greatest non-tombstone key in the left subtree.
+                    Node<T> pred = this.findMaxContent(node.left, base, offsetOut);
+                    if (pred != null) {
+                        best = pred;
+                        if (offsetOut != null) {
+                            bestOffset = offsetOut[0];
+                        }
+                    }
+                }
+                base = nodeOffset;
+                node = node.right;
+            } else {
+                node = node.left;
+            }
+        }
+        if (offsetOut != null) {
+            offsetOut[0] = bestOffset;
+        }
+        return best == null ? null : best.content;
+    }
+
+    @Nullable
+    public T findFloor(int position) {
+        return this.findFloor(position, null);
+    }
+
+    @Nullable
+    private Node<T> findMaxContent(Node<T> node, int base, @Nullable int[] offsetOut) {
+        if (node.isSentinel()) {
+            return null;
+        }
+        int nodeOffset = base + node.offset;
+        if (node.right.isNotSentinel()) {
+            Node<T> res = this.findMaxContent(node.right, nodeOffset, offsetOut);
+            if (res != null) {
+                return res;
+            }
+        }
+        if (node.content != null) {
+            if (offsetOut != null) {
+                offsetOut[0] = nodeOffset;
+            }
+            return node;
+        }
+        return node.left.isNotSentinel() ? this.findMaxContent(node.left, base, offsetOut) : null;
+    }
+
     public T put(int pos, T value) {
         return this.put(pos, value, null);
     }
