@@ -68,7 +68,6 @@ public class SQLCompletionAnalyzer implements DBRRunnableParametrized<DBRProgres
     private static final String ALL_COLUMNS_PATTERN = "*";
     private static final String ENABLE_HIPPIE = "SQLEditor.ContentAssistant.activate.hippie";
     private static final String MATCH_ANY_PATTERN = "%";
-    private static final String TABLE_TO_ATTRIBUTE_PATTERN = "%s%s%s";
     public static final int MAX_ATTRIBUTE_VALUE_PROPOSALS = 50;
     public static final int MAX_STRUCT_PROPOSALS = 100;
     private final SQLCompletionRequest request;
@@ -1326,11 +1325,9 @@ public class SQLCompletionAnalyzer implements DBRRunnableParametrized<DBRProgres
                 String wordPart = request.getWordDetector().getWordPart();
                 objectName = DBUtils.getQuotedIdentifier(object);
                 if (wordPart.isEmpty()) {
-                    objectName = String.format(
-                        TABLE_TO_ATTRIBUTE_PATTERN,
-                        Objects.requireNonNullElse(alias, tableName),
-                        sqlDialect.getStructSeparator(),
-                        objectName);
+                    objectName = Objects.requireNonNullElse(alias, tableName)
+                        + sqlDialect.getStructSeparator()
+                        + objectName;
                 }
                 replaceString = objectName;
             }
