@@ -347,7 +347,13 @@ public class SQLScriptContext implements DBCScriptContext {
             }
         }
 
-        SQLUtils.fillQueryParameters(query, parameters.stream().filter(p -> !p.isNativeBinding()).toList());
+        List<SQLQueryParameter> boundParameters = new ArrayList<>(parameters.size());
+        for (SQLQueryParameter parameter : parameters) {
+            if (!parameter.isNativeBinding()) {
+                boundParameters.add(parameter);
+            }
+        }
+        SQLUtils.fillQueryParameters(query, boundParameters);
 
         return true;
     }
