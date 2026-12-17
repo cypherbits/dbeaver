@@ -21,6 +21,7 @@ import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.model.DBPContextProvider;
+import org.jkiss.dbeaver.model.DBPDataSource;
 import org.jkiss.dbeaver.model.DBPDataSourceContainer;
 import org.jkiss.dbeaver.model.DBUtils;
 import org.jkiss.dbeaver.model.connection.DBPDriver;
@@ -45,6 +46,7 @@ import java.io.PrintWriter;
 import java.io.Writer;
 import java.nio.file.Path;
 import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Supplier;
 
 /**
@@ -445,19 +447,44 @@ public class SQLScriptContext implements DBCScriptContext {
         }
     }
 
+    private static final int NORMALIZED_VAR_NAME_CACHE_LIMIT = 256;
+
+    private static final class NormalizedNameCache {
+        @Nullable
+        final DBPDataSource dataSource;
+        final Map<String, String> names = new ConcurrentHashMap<>();
+
+        NormalizedNameCache(@Nullable DBPDataSource dataSource) {
+            this.dataSource = dataSource;
+        }
+    }
+
+    @Nullable
+    private volatile NormalizedNameCache normalizedVarNameCache;
+
     private String getNormalizedVarName(String name) {
+        DBCExecutionContext executionContext = contextProvider.getExecutionContext();
+        DBPDataSource dataSource = executionContext == null ? null : executionContext.getDataSource();
+        NormalizedNameCache cache = this.normalizedVarNameCache;
+        if (cache == null || cache.dataSource != dataSource) {
+            cache = new NormalizedNameCache(dataSource);
+            this.normalizedVarNameCache = cache;
+        }
+        String cached = cache.names.get(name);
+        if (cached != null) {
+            return cached;
+        }
         String unquoted;
-        if (contextProvider.getExecutionContext() != null) {
-            unquoted = DBUtils.getUnQuotedIdentifier(contextProvider.getExecutionContext().getDataSource(), name);
+        if (dataSource != null) {
+            unquoted = DBUtils.getUnQuotedIdentifier(dataSource, name);
         } else {
             unquoted = DBUtils.getUnQuotedIdentifier(name, AbstractSQLDialect.DEFAULT_IDENTIFIER_QUOTES);
         }
-        if (!unquoted.equals(name)) {
-            return unquoted;
-        } else {
-            // Convert unquoted identifiers to uppercase
-            return name.toUpperCase();
+        String normalized = !unquoted.equals(name) ? unquoted : name.toUpperCase(Locale.ROOT);
+        if (cache.names.size() < NORMALIZED_VAR_NAME_CACHE_LIMIT) {
+            cache.names.put(name, normalized);
         }
+        return normalized;
     }
 
 }
