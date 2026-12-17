@@ -181,7 +181,7 @@ public class SQLScriptParser {
                 }
 
                 boolean isDelimiter = (tokenType == SQLTokenType.T_DELIMITER) ||
-                    (lineFeedIsDelimiter && token.isWhitespace() && document.get(tokenOffset, tokenLength).contains("\n"));
+                    (lineFeedIsDelimiter && token.isWhitespace() && containsNewLine(document, tokenOffset, tokenLength));
                 if (isDelimiter) {
                     // Save delimiter text
                     delimiterText = document.get(tokenOffset, tokenLength);
@@ -559,6 +559,23 @@ public class SQLScriptParser {
         }
         return ArrayUtils.contains(dialect.getBlockHeaderStrings(), firstKeyword) ||
             ArrayUtils.contains(dialect.getDDLKeywords(), firstKeyword);
+    }
+
+    private static boolean containsNewLine(
+        @NotNull final IDocument document,
+        final int offset,
+        final int length
+    ) throws BadLocationException {
+        // Keep IDocument.get(offset, length) bounds checks without materializing a substring.
+        if (offset < 0 || length < 0 || offset > document.getLength() - length) {
+            throw new BadLocationException();
+        }
+        for (int i = offset; i < offset + length; i++) {
+            if (document.getChar(i) == '\n') {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static int countLineFeeds(@NotNull final IDocument document, final int offset, final int length) {
