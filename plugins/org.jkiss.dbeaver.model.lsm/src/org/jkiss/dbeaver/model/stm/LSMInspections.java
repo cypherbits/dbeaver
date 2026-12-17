@@ -466,10 +466,11 @@ public class LSMInspections {
                 }
             }
             if (immItem != null && immItem.term.getRealInterval().properlyContains(Interval.of(position - 1, position - 1))) {
-                if (anyWordPattern.matcher(immItem.term.getTextContent()).matches()) {
+                String termText = immItem.term.getTextContent();
+                if (anyWordPattern.matcher(termText).matches()) {
                     currentTerm = immItem;
                 }
-                if (dialect.getReservedWords().contains(immItem.term.getTextContent().toUpperCase())) {
+                if (dialect.getReservedWords().contains(termText.toUpperCase())) {
                     positionToInspect = immItem.term.getRealInterval().a;
                 }
                 if (immItem.kind == TermNodeKind.PERIOD) {
