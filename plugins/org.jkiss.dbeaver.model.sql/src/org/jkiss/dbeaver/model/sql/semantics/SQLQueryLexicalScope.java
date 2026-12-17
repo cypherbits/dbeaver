@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2010-2025 DBeaver Corp and others
+ * Copyright (C) 2010-2026 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -24,7 +24,6 @@ import org.jkiss.dbeaver.model.stm.STMTreeNode;
 import org.jkiss.utils.Pair;
 
 import java.util.*;
-import java.util.stream.Stream;
 
 public class SQLQueryLexicalScope {
 
@@ -69,20 +68,35 @@ public class SQLQueryLexicalScope {
     @NotNull
     public Interval getInterval() {
         if (this.interval == null) {
-    
-            int a = Stream.concat(
-                items.stream().map(x -> x.getSyntaxNode().getRealInterval().a),
-                syntaxNodes.stream().map(x -> x.getRealInterval().a)
-            ).mapToInt(x -> x).min().orElse(0);
-
-            int b = Stream.concat(
-                items.stream().map(x -> { Interval r = x.getSyntaxNode().getRealInterval(); return r.b + r.length(); }),
-                syntaxNodes.stream().map(x -> { Interval r = x.getRealInterval(); return r.b + r.length(); })
-            ).mapToInt(x -> x).max().orElse(Integer.MAX_VALUE);
-
-            this.interval = Interval.of(a, b);
+            if (items.isEmpty() && syntaxNodes.isEmpty()) {
+                this.interval = Interval.of(0, Integer.MAX_VALUE);
+            } else {
+                int a = Integer.MAX_VALUE;
+                int b = Integer.MIN_VALUE;
+                for (SQLQueryLexicalScopeItem item : items) {
+                    Interval r = item.getSyntaxNode().getRealInterval();
+                    if (r.a < a) {
+                        a = r.a;
+                    }
+                    int end = r.b + r.length();
+                    if (end > b) {
+                        b = end;
+                    }
+                }
+                for (STMTreeNode node : syntaxNodes) {
+                    Interval r = node.getRealInterval();
+                    if (r.a < a) {
+                        a = r.a;
+                    }
+                    int end = r.b + r.length();
+                    if (end > b) {
+                        b = end;
+                    }
+                }
+                this.interval = Interval.of(a, b);
+            }
         }
-        
+
         return this.interval;
     }
 
