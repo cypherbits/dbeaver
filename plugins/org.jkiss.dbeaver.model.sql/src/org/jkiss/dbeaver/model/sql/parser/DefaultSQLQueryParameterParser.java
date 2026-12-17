@@ -48,12 +48,26 @@ public class DefaultSQLQueryParameterParser {
     protected boolean execute;
 
     public DefaultSQLQueryParameterParser(@NotNull SQLParserContext context, int queryOffset, int queryLength) {
+        this(
+            context,
+            queryOffset,
+            queryLength,
+            context.getPreferenceStore().getBoolean(ModelPreferences.SQL_PARAMETERS_IN_EMBEDDED_CODE_ENABLED)
+        );
+    }
+
+    public DefaultSQLQueryParameterParser(
+        @NotNull SQLParserContext context,
+        int queryOffset,
+        int queryLength,
+        boolean embeddedCode
+    ) {
         this.context = context;
         this.queryOffset = queryOffset;
         int documentLength = context.getDocument().getLength();
         // This may happen during parameters parsing. Query may be trimmed or modified
         this.queryLength = queryOffset + queryLength > documentLength ? documentLength - queryOffset : queryLength;
-        this.embeddedCode = context.getPreferenceStore().getBoolean(ModelPreferences.SQL_PARAMETERS_IN_EMBEDDED_CODE_ENABLED);
+        this.embeddedCode = embeddedCode;
     }
 
     @Nullable

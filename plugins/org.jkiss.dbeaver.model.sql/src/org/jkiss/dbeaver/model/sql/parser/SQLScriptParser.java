@@ -915,8 +915,23 @@ public class SQLScriptParser {
 
     @Nullable
     public static List<SQLQueryParameter> parseParametersAndVariables(@NotNull SQLParserContext context, int queryOffset, int queryLength) {
+        return parseParametersAndVariables(
+            context,
+            queryOffset,
+            queryLength,
+            context.getPreferenceStore().getBoolean(ModelPreferences.SQL_PARAMETERS_IN_EMBEDDED_CODE_ENABLED)
+        );
+    }
+
+    @Nullable
+    public static List<SQLQueryParameter> parseParametersAndVariables(
+        @NotNull SQLParserContext context,
+        int queryOffset,
+        int queryLength,
+        boolean embeddedCode
+    ) {
         SQLQueryParameterParser parser = DBUtils.getAdapter(SQLQueryParameterParser.class, context.getDataSource());
-        return parser == null ? new DefaultSQLQueryParameterParser(context, queryOffset, queryLength).parseParametersAndVariables() :
+        return parser == null ? new DefaultSQLQueryParameterParser(context, queryOffset, queryLength, embeddedCode).parseParametersAndVariables() :
             parser.parseParametersAndVariables(context, queryOffset, queryLength);
     }
 
@@ -987,9 +1002,10 @@ public class SQLScriptParser {
 
         if (parseParameters) {
             // Parse parameters
+            boolean embeddedCode = parserContext.getPreferenceStore().getBoolean(ModelPreferences.SQL_PARAMETERS_IN_EMBEDDED_CODE_ENABLED);
             for (SQLScriptElement element : queryList) {
                 if (element instanceof SQLQuery query) {
-                    query.setParameters(parseParametersAndVariables(parserContext, query.getOffset(), query.getLength()));
+                    query.setParameters(parseParametersAndVariables(parserContext, query.getOffset(), query.getLength(), embeddedCode));
                 }
             }
         }
@@ -1084,6 +1100,7 @@ public class SQLScriptParser {
         private final SQLScriptReaderDocument document;
         private final SQLParserContext splitting;
         private final SQLParserContext parameters;
+        private final boolean embeddedCode;
         @Nullable
         private final ScriptElementContinuationDetector continuationDetector;
         @Nullable
@@ -1102,6 +1119,7 @@ public class SQLScriptParser {
             this.document = document;
             this.splitting = splitting;
             this.parameters = parameters;
+            this.embeddedCode = parameters.getPreferenceStore().getBoolean(ModelPreferences.SQL_PARAMETERS_IN_EMBEDDED_CODE_ENABLED);
             this.continuationDetector = splitting.getSyntaxManager().getStatementDelimiterMode().useSmart
                 ? new ScriptElementContinuationDetector(splitting)
                 : null;
@@ -1153,7 +1171,7 @@ public class SQLScriptParser {
                 }
             }
             if (element instanceof SQLQuery query) {
-                query.setParameters(parseParametersAndVariables(this.parameters, query.getOffset(), query.getLength()));
+                query.setParameters(parseParametersAndVariables(this.parameters, query.getOffset(), query.getLength(), this.embeddedCode));
             }
             this.document.discardBefore(this.candidate == null ? this.offset : this.candidate.getOffset());
             this.next = element;
