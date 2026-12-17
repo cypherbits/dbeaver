@@ -1281,6 +1281,7 @@ public class SQLScriptParser {
 
     private static class ScriptElementContinuationDetector {
         private static final Set<Integer> statementStartTokenIds = LSMInspections.prepareOffquerySyntaxInspection().predictedTokenIds();
+        private static final Set<String> statementStartPredictedWords = LSMInspections.prepareOffquerySyntaxInspection().predictedWords();
 
         private static final Map<SQLDialect, Set<String>> statementStartKeywordsByDialect
             = Collections.synchronizedMap(new WeakHashMap<>());
@@ -1289,11 +1290,13 @@ public class SQLScriptParser {
 
         private final SQLParserContext context;
         private final LSMAnalyzerParameters analyzerParameters;
+        private final boolean fastWordCheckAllowed;
 
         public ScriptElementContinuationDetector(@NotNull SQLParserContext context) {
             this.context = context;
             this.statementStartKeywords = getStatementStartKeywords(this.context);
             this.analyzerParameters = LSMAnalyzerParameters.forDialect(this.context.getDialect(), this.context.getSyntaxManager());
+            this.fastWordCheckAllowed = canUseFastWordCheck(this.analyzerParameters);
         }
 
         @NotNull
@@ -1339,8 +1342,45 @@ public class SQLScriptParser {
         }
 
         private boolean elementStartsProperly(@NotNull SQLScriptElement element) {
+            String text = element.getOriginalText();
+            int textLength = text.length();
+            int pos = 0;
+            while (pos < textLength) {
+                char c = text.charAt(pos);
+                if (c == ' ' || c == '\t' || c == '\r' || c == '\n') {
+                    pos++;
+                } else {
+                    break;
+                }
+            }
+            if (this.fastWordCheckAllowed && pos < textLength && isAsciiLetter(text.charAt(pos))) {
+                int wordStart = pos;
+                int wordEnd = pos + 1;
+                while (wordEnd < textLength) {
+                    char c = text.charAt(wordEnd);
+                    if (isAsciiLetter(c) || (c >= '0' && c <= '9') || c == '_') {
+                        wordEnd++;
+                    } else {
+                        break;
+                    }
+                }
+                int wordLength = wordEnd - wordStart;
+                boolean isStringLiteralPrefix = wordLength == 1
+                    && wordEnd < textLength
+                    && text.charAt(wordEnd) == '\''
+                    && isStringPrefixLetter(text.charAt(wordStart));
+                if (!isStringLiteralPrefix) {
+                    // Predicted words are SQLStandardLexer keyword tokens, matched by the lexer
+                    // independently of the default locale.
+                    if (matchesWord(text, wordStart, wordLength, statementStartPredictedWords)) {
+                        return true;
+                    }
+                    // Preserve the original default-locale conversion used for dialect keywords.
+                    return statementStartKeywords.contains(text.substring(wordStart, wordEnd).toUpperCase());
+                }
+            }
             SQLStandardLexer lexer = SQLStandardAnalyzer.createLexer(
-                STMSource.fromString(element.getOriginalText()),
+                STMSource.fromString(text),
                 this.analyzerParameters
             );
             Token token = lexer.nextToken();
@@ -1350,6 +1390,44 @@ public class SQLScriptParser {
             return token != null && (
                 statementStartTokenIds.contains(token.getType()) || statementStartKeywords.contains(token.getText().toUpperCase())
             );
+        }
+
+        private static boolean canUseFastWordCheck(@NotNull LSMAnalyzerParameters parameters) {
+            for (String quoteHead : parameters.knownIdentifierQuotes().keySet()) {
+                if (!quoteHead.isEmpty() && isAsciiLetter(quoteHead.charAt(0))) {
+                    return false;
+                }
+            }
+            if (parameters.isSqlParametersEnabled()) {
+                for (Map.Entry<Integer, Set<String>> entry : parameters.namedParameterPrefixes()) {
+                    for (String prefix : entry.getValue()) {
+                        if (!prefix.isEmpty() && isAsciiLetter(prefix.charAt(0))) {
+                            return false;
+                        }
+                    }
+                }
+            }
+            if (parameters.isAnonymousSqlParametersEnabled() && isAsciiLetter(parameters.anonymousParameterMark())) {
+                return false;
+            }
+            return true;
+        }
+
+        private static boolean isAsciiLetter(char c) {
+            return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z');
+        }
+
+        private static boolean isStringPrefixLetter(char c) {
+            return c == 'N' || c == 'n' || c == 'B' || c == 'b' || c == 'X' || c == 'x';
+        }
+
+        private static boolean matchesWord(@NotNull String text, int start, int len, @NotNull Set<String> words) {
+            for (String word : words) {
+                if (word.length() == len && text.regionMatches(true, start, word, 0, len)) {
+                    return true;
+                }
+            }
+            return false;
         }
 
         private boolean isContinuation(@NotNull SQLQuery previous, @NotNull SQLScriptElement next) {
