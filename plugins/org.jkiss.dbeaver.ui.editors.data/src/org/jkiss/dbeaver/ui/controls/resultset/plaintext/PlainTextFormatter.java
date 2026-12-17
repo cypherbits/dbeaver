@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2010-2024 DBeaver Corp and others
+ * Copyright (C) 2010-2026 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -46,6 +46,7 @@ public class PlainTextFormatter {
     private boolean extraSpaces;
     private boolean lineNumbers;
     private boolean showNulls;
+    private boolean nativeNumericFormat;
     private DBDDisplayFormat displayFormat;
     private int[] colWidths;
     private int startOffset;
@@ -66,6 +67,7 @@ public class PlainTextFormatter {
         extraSpaces = prefs.getBoolean(ResultSetPreferences.RESULT_TEXT_EXTRA_SPACES);
         lineNumbers = prefs.getBoolean(ResultSetPreferences.RESULT_TEXT_LINE_NUMBER);
         showNulls = prefs.getBoolean(ResultSetPreferences.RESULT_TEXT_SHOW_NULLS);
+        nativeNumericFormat = prefs.getBoolean(ModelPreferences.RESULT_NATIVE_NUMERIC_FORMAT);
         displayFormat = DBDDisplayFormat.safeValueOf(prefs.getString(ResultSetPreferences.RESULT_TEXT_VALUE_FORMAT));
         extraSpaces = prefs.getBoolean(ResultSetPreferences.RESULT_TEXT_EXTRA_SPACES);
         rightJustifyNumbers = prefs.getBoolean(ResultSetPreferences.RESULT_SET_RIGHT_JUSTIFY_NUMBERS);
@@ -215,7 +217,7 @@ public class PlainTextFormatter {
         if (cellValue instanceof DBDValueError) {
             return ((DBDValueError) cellValue).getErrorTitle();
         }
-        if (cellValue instanceof Number && prefs.getBoolean(ModelPreferences.RESULT_NATIVE_NUMERIC_FORMAT)) {
+        if (cellValue instanceof Number && nativeNumericFormat) {
             displayFormat = DBDDisplayFormat.NATIVE;
         }
 
