@@ -121,7 +121,7 @@ public class SQLQueryCompletionAnalyzer implements DBRRunnableParametrized<DBRPr
         Collection<SQLQueryCompletionSet> completionSets = completionContext.prepareProposal(monitor, this.request);
         SQLQueryCompletionTextProvider textProvider = new SQLQueryCompletionTextProvider(this.request, completionContext, monitor);
 
-        List<SQLQueryCompletionProposal> proposals = new LinkedList<>();
+        List<SQLQueryCompletionProposal> proposals = new ArrayList<>();
 
         // FIXME forcibly exclude duplicated completions for now;
         //  correct fix requires better completion scenarios distinguishing to not prepare unnecessary items at all

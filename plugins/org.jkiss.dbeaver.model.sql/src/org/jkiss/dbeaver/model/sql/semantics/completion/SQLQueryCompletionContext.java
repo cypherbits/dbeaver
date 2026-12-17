@@ -315,7 +315,7 @@ public abstract class SQLQueryCompletionContext {
                 SQLQueryWordEntry currentWord = this.obtainCurrentWord(currentTerm, position);
                 List<SQLQueryWordEntry> parts = this.obtainIdentifierParts(position);
 
-                List<SQLQueryCompletionSet> completionSets = new LinkedList<>();
+                List<SQLQueryCompletionSet> completionSets = new ArrayList<>();
 
                 if (lexicalItem != null) {
                     this.prepareLexicalItemCompletions(monitor, request, lexicalItem, position, parts, completionSets);
@@ -456,7 +456,7 @@ public abstract class SQLQueryCompletionContext {
                 @Nullable SQLQueryCompletionItem.ContextObjectInfo prefixInfo,
                 @Nullable SQLQueryWordEntry filterOrNull
             ) {
-                LinkedList<SQLQueryCompletionItem> items = new LinkedList<>();
+                List<SQLQueryCompletionItem> items = new ArrayList<>();
                 if (prefixContext instanceof DBSObjectContainer container) {
                     Set<Class<?>> expectedTypes = new HashSet<>();
                     expectedTypes.add(DBSSchema.class);
@@ -492,7 +492,7 @@ public abstract class SQLQueryCompletionContext {
                 @Nullable Predicate<DBSObject> filter,
                 @Nullable SQLQueryCompletionItem.ContextObjectInfo contextObjext,
                 @Nullable SQLQueryWordEntry filterOrNull,
-                @NotNull LinkedList<SQLQueryCompletionItem> accumulator
+                @NotNull List<SQLQueryCompletionItem> accumulator
             ) throws DBException {
                 AssociationsResolutionContext associations = this.getAssociationsContext(monitor, this.deepestContext, filterOrNull);
                 for (DBSObjectContainer container : containers) {
@@ -503,13 +503,13 @@ public abstract class SQLQueryCompletionContext {
                             int score = childName.matches(filterOrNull, this.searchInsideWords);
                             if (score > 0) {
                                 if (child instanceof DBSEntity o && (child instanceof DBSTable || child instanceof DBSView)) {
-                                    accumulator.addLast(SQLQueryCompletionItem.forRealTable(
+                                    accumulator.add(SQLQueryCompletionItem.forRealTable(
                                         score, childName, contextObjext, o,
                                         knownSources.getReferencedTables().contains(o),
                                         associations.hasRelatedAssociationsWithTable(o)
                                     ));
                                 } else {
-                                    accumulator.addLast(this.makeDbObjectCompletionItem(score, childName, contextObjext, child));
+                                    accumulator.add(this.makeDbObjectCompletionItem(score, childName, contextObjext, child));
                                 }
                             }
                         }
@@ -560,8 +560,8 @@ public abstract class SQLQueryCompletionContext {
                 @Nullable SQLQueryWordEntry tail,
                 @NotNull List<SQLQueryCompletionSet> results
             ) {
-                LinkedList<SQLQueryCompletionItem> byAliasItems = new LinkedList<>();
-                LinkedList<SQLQueryCompletionItem> byFullNameItems = new LinkedList<>();
+                List<SQLQueryCompletionItem> byAliasItems = new ArrayList<>();
+                List<SQLQueryCompletionItem> byFullNameItems = new ArrayList<>();
 
                 for (SourceResolutionResult rr : context.getKnownSources().getResolutionResults().values()) {
 
@@ -593,10 +593,10 @@ public abstract class SQLQueryCompletionContext {
                             int nameScore = key.matches(tail, this.searchInsideWords);
                             if (nameScore > 0) {
                                 if (sourceAliasMatch) {
-                                    byAliasItems.addLast(SQLQueryCompletionItem.forSubsetColumn(nameScore, key, c, rr, false));
+                                    byAliasItems.add(SQLQueryCompletionItem.forSubsetColumn(nameScore, key, c, rr, false));
                                 }
                                 if (sourceFullnameMatch) {
-                                    byFullNameItems.addLast(SQLQueryCompletionItem.forSubsetColumn(nameScore, key, c, rr, true));
+                                    byFullNameItems.add(SQLQueryCompletionItem.forSubsetColumn(nameScore, key, c, rr, true));
                                 }
                             }
                         }
@@ -639,14 +639,14 @@ public abstract class SQLQueryCompletionContext {
                     .values().stream()
                     .filter(rr -> rr.referenceName != null && rr.tableOrNull != null)
                     .collect(Collectors.toMap(rr -> rr.tableOrNull, Function.identity()));
-                LinkedList<SQLQueryCompletionItem> items = new LinkedList<>();
+                List<SQLQueryCompletionItem> items = new ArrayList<>();
                 SourceResolutionResult currentTableSource = knownTables.get(prefixContext);
                 if (currentTableSource != null) {
                     for (SQLQueryResultColumn c : currentTableSource.source.getRowsDataContext().getColumnsList()) {
                         SQLQueryWordEntry key = makeFilterInfo(filterOrNull, c.symbol.getName());
                         int nameScore = key.matches(filterOrNull, this.searchInsideWords);
                         if (nameScore > 0) {
-                            items.addLast(SQLQueryCompletionItem.forSubsetColumn(nameScore, key, c, currentTableSource, false));
+                            items.add(SQLQueryCompletionItem.forSubsetColumn(nameScore, key, c, currentTableSource, false));
                         }
                     }
                 } else if (prefixContext instanceof DBSObjectContainer container) {
@@ -708,13 +708,13 @@ public abstract class SQLQueryCompletionContext {
                         components = Collections.emptyList();
                     }
 
-                    LinkedList<SQLQueryCompletionItem> items = new LinkedList<>();
+                    List<SQLQueryCompletionItem> items = new ArrayList<>();
                     for (DBSObject o : components) {
                         if (componentTypes.stream().anyMatch(t -> t.isInstance(o))) {
                             SQLQueryWordEntry filter = makeFilterInfo(componentNamePart, o.getName());
                             int score = filter.matches(componentNamePart, this.searchInsideWords);
                             if (score > 0) {
-                                items.addLast(this.makeDbObjectCompletionItem(score, filter, null, o));
+                                items.add(this.makeDbObjectCompletionItem(score, filter, null, o));
                             }
                         }
                     }
@@ -1042,7 +1042,7 @@ public abstract class SQLQueryCompletionContext {
                 @Nullable SQLQueryWordEntry filterOrNull,
                 @NotNull List<SQLQueryCompletionSet> results
             ) {
-                LinkedList<SQLQueryCompletionItem> items = new LinkedList<>();
+                List<SQLQueryCompletionItem> items = new ArrayList<>();
                 try {
                     List<SQLQueryExprType.SQLQueryExprTypeMemberInfo> members = compositeType.getNamedMembers(monitor);
                     for (SQLQueryExprType.SQLQueryExprTypeMemberInfo member : members) {
@@ -1057,7 +1057,7 @@ public abstract class SQLQueryCompletionContext {
                             } else {
                                 item = SQLQueryCompletionItem.forSpecialCompositeField(score, itemKey, member);
                             }
-                            items.addLast(item);
+                            items.add(item);
                         }
                     }
                 } catch (DBException e) {
@@ -1071,7 +1071,7 @@ public abstract class SQLQueryCompletionContext {
                 @NotNull SQLQueryDataContextInfo context,
                 @Nullable SQLQueryWordEntry filterOrNull
             ) {
-                LinkedList<SQLQueryCompletionItem> result = new LinkedList<>();
+                List<SQLQueryCompletionItem> result = new ArrayList<>();
 
                 Map<SQLQueryRowsSourceModel, SourceResolutionResult> resolutionResults = context.getKnownSources().getResolutionResults();
                 if (resolutionResults.size() > 1 && context.isJoin()) {
@@ -1098,7 +1098,7 @@ public abstract class SQLQueryCompletionContext {
                                             SQLQueryWordEntry matchedWord = (
                                                 leftScore >= rightScore ? leftColumnRef : rightColumnRef
                                             ).getFilterInfo();
-                                            result.addLast(
+                                            result.add(
                                                 SQLQueryCompletionItem.forJoinCondition(score, matchedWord, leftColumnRef, rightColumnRef)
                                             );
                                         }
@@ -1124,7 +1124,7 @@ public abstract class SQLQueryCompletionContext {
                 List<? extends SQLQueryCompletionItem> resultItems;
                 if (syntaxInspectionResult.expectingColumnReference()) {
                     // already referenced tables
-                    LinkedList<SQLQueryCompletionItem> tableRefs = new LinkedList<>();
+                    List<SQLQueryCompletionItem> tableRefs = new ArrayList<>();
                     if (request.getContext().getDataSource().getSQLDialect().supportsQualifiedColumnNames()) {
                         for (SourceResolutionResult rr : context.getKnownSources().getResolutionResults().values()) {
                             if (rr.aliasOrNull != null && !rr.isNamedRowsSource) {
@@ -1147,25 +1147,25 @@ public abstract class SQLQueryCompletionContext {
                         ? this.prepareJoinConditionCompletions(monitor, context, filterOrNull)
                         : Collections.emptyList();
 
-                    LinkedList<SQLQueryCompletionItem> procedureItems = this.prepareProceduresCompletions(
+                    List<SQLQueryCompletionItem> procedureItems = this.prepareProceduresCompletions(
                         monitor,
                         request,
                         context.getKnownSources(),
                         null,
                         filterOrNull
                     );
-                    LinkedList<SQLQueryCompletionItem> sequenceItems = this.prepareSequencesCompletions(
+                    List<SQLQueryCompletionItem> sequenceItems = this.prepareSequencesCompletions(
                         monitor,
                         request,
                         context.getKnownSources(),
                         null,
                         filterOrNull
                     );
-                    LinkedList<SQLQueryCompletionItem> globalPseudoColumnItems = this.prepareGlobalPseudoColumnCompletions(
+                    List<SQLQueryCompletionItem> globalPseudoColumnItems = this.prepareGlobalPseudoColumnCompletions(
                         context,
                         filterOrNull
                     );
-                    LinkedList<SQLQueryCompletionItem> variableItems = this.prepareVariableCompletions(
+                    List<SQLQueryCompletionItem> variableItems = this.prepareVariableCompletions(
                         context,
                         filterOrNull
                     );
@@ -1186,16 +1186,16 @@ public abstract class SQLQueryCompletionContext {
             }
 
             @NotNull
-            private LinkedList<SQLQueryCompletionItem> prepareGlobalPseudoColumnCompletions(
+            private List<SQLQueryCompletionItem> prepareGlobalPseudoColumnCompletions(
                 @NotNull SQLQueryDataContextInfo context,
                 @Nullable SQLQueryWordEntry filterOrNull
             ) {
-                LinkedList<SQLQueryCompletionItem> globalPseudoColumnItems = new LinkedList<>();
+                List<SQLQueryCompletionItem> globalPseudoColumnItems = new ArrayList<>();
                 for (SQLQueryResultPseudoColumn pseudoColumn : context.getGlobalPseudoColumnsList()) {
                     SQLQueryWordEntry columnName = makeFilterInfo(filterOrNull, pseudoColumn.symbol.getName());
                     int score = columnName.matches(filterOrNull, this.searchInsideWords);
                     if (score > 0) {
-                        globalPseudoColumnItems.addLast(SQLQueryCompletionItem.forGlobalPseudoColumn(
+                        globalPseudoColumnItems.add(SQLQueryCompletionItem.forGlobalPseudoColumn(
                             score,
                             columnName,
                             pseudoColumn
@@ -1206,11 +1206,11 @@ public abstract class SQLQueryCompletionContext {
             }
 
             @NotNull
-            private LinkedList<SQLQueryCompletionItem> prepareVariableCompletions(
+            private List<SQLQueryCompletionItem> prepareVariableCompletions(
                 @NotNull SQLQueryDataContextInfo context,
                 @Nullable SQLQueryWordEntry filterOrNull
             ) {
-                LinkedList<SQLQueryCompletionItem> variableItems = new LinkedList<>();
+                List<SQLQueryCompletionItem> variableItems = new ArrayList<>();
                 List<SQLQueryLocalVariableInfo> localVariables = context.getLocalVariables();
                 for (SQLQueryLocalVariableInfo binding : localVariables) {
                     SQLQueryWordEntry filterWord = makeFilterInfo(filterOrNull, binding.declaration().getRawName());
@@ -1235,7 +1235,7 @@ public abstract class SQLQueryCompletionContext {
             }
 
             @NotNull
-            private LinkedList<SQLQueryCompletionItem> prepareProceduresCompletions(
+            private List<SQLQueryCompletionItem> prepareProceduresCompletions(
                 @NotNull DBRProgressMonitor monitor,
                 @NotNull SQLCompletionRequest request,
                 @NotNull SQLQuerySourcesInfoCollection knownSources,
@@ -1246,7 +1246,7 @@ public abstract class SQLQueryCompletionContext {
                 if (objectContainers == null) {
                     objectContainers = this.obtainDefaultContext(monitor, request);
                 }
-                LinkedList<SQLQueryCompletionItem> proceduresItems = new LinkedList<>();
+                List<SQLQueryCompletionItem> proceduresItems = new ArrayList<>();
                 try {
                     this.collectProcedures(monitor, request, objectContainers, null, filterOrNull, proceduresItems);
                     this.collectPackages(monitor, request, knownSources, this.exposedContexts, null, filterOrNull, proceduresItems);
@@ -1260,7 +1260,7 @@ public abstract class SQLQueryCompletionContext {
             * Prepare list of completion items intended to accomplish sequence object name
             */
             @NotNull
-            private LinkedList<SQLQueryCompletionItem> prepareSequencesCompletions(
+            private List<SQLQueryCompletionItem> prepareSequencesCompletions(
                 @NotNull DBRProgressMonitor monitor,
                 @NotNull SQLCompletionRequest request,
                 @NotNull SQLQuerySourcesInfoCollection knownSources,
@@ -1271,7 +1271,7 @@ public abstract class SQLQueryCompletionContext {
                 if (objectContainers == null) {
                     objectContainers = this.obtainDefaultContext(monitor, request);
                 }
-                LinkedList<SQLQueryCompletionItem> sequenceItems = new LinkedList<>();
+                List<SQLQueryCompletionItem> sequenceItems = new ArrayList<>();
                 try {
                     this.collectImmediateChildren(
                         monitor, knownSources, objectContainers,
@@ -1320,7 +1320,7 @@ public abstract class SQLQueryCompletionContext {
                 @Nullable SQLQueryWordEntry filterOrNull,
                 @NotNull List<SQLQueryCompletionSet> results
             ) {
-                LinkedList<SQLQueryCompletionItem> completions = new LinkedList<>();
+                List<SQLQueryCompletionItem> completions = new ArrayList<>();
 
                 AssociationsResolutionContext associations = this.getAssociationsContext(monitor, this.deepestContext, filterOrNull);
                 for (SourceResolutionResult rr : knownSources.getResolutionResults().values()) {
@@ -1362,7 +1362,7 @@ public abstract class SQLQueryCompletionContext {
                 @Nullable SQLQueryWordEntry filterOrNull,
                 @NotNull List<SQLQueryCompletionSet> results
             ) {
-                LinkedList<SQLQueryCompletionItem> completions = new LinkedList<>();
+                List<SQLQueryCompletionItem> completions = new ArrayList<>();
                 Set<DBSObject> objs = new HashSet<>();
                 try {
                     if (objectTypes.equals(Set.of(RelationalObjectType.TYPE_DATA_TYPE))) {
@@ -1395,7 +1395,7 @@ public abstract class SQLQueryCompletionContext {
                 @NotNull Collection<DBSObjectContainer> containers,
                 @Nullable SQLQueryCompletionItem.ContextObjectInfo contextObject,
                 @Nullable SQLQueryWordEntry filterOrNull,
-                @NotNull LinkedList<SQLQueryCompletionItem> accumulator
+                @NotNull List<SQLQueryCompletionItem> accumulator
             ) throws DBException {
                 Set<DBSObject> seen = new HashSet<>();
                 for (DBSObjectContainer container : containers) {
@@ -1410,7 +1410,7 @@ public abstract class SQLQueryCompletionContext {
                             SQLQueryWordEntry childName = makeFilterInfo(filterOrNull, type.getName());
                             int score = childName.matches(filterOrNull, this.searchInsideWords);
                             if (score > 0) {
-                                accumulator.addLast(SQLQueryCompletionItem.forDbDataType(score, childName, contextObject, type));
+                                accumulator.add(SQLQueryCompletionItem.forDbDataType(score, childName, contextObject, type));
                             }
                         }
                     }
@@ -1422,7 +1422,7 @@ public abstract class SQLQueryCompletionContext {
                             SQLQueryWordEntry typeName = makeFilterInfo(filterOrNull, name);
                             int score = typeName.matches(filterOrNull, this.searchInsideWords);
                             if (score > 0) {
-                                accumulator.addLast(SQLQueryCompletionItem.forTypeName(score, typeName, name));
+                                accumulator.add(SQLQueryCompletionItem.forTypeName(score, typeName, name));
                             }
                         }
                     }
@@ -1486,7 +1486,7 @@ public abstract class SQLQueryCompletionContext {
                 @Nullable SQLQueryWordEntry filterOrNull,
                 @NotNull List<SQLQueryCompletionSet> results
             ) {
-                LinkedList<SQLQueryCompletionItem> completions = new LinkedList<>();
+                List<SQLQueryCompletionItem> completions = new ArrayList<>();
                 try {
                     for (DBSObjectContainer container : contexts) {
                         Collection<? extends DBSObject> children = container.getChildren(monitor);
@@ -1495,7 +1495,7 @@ public abstract class SQLQueryCompletionContext {
                                 SQLQueryWordEntry childName = makeFilterInfo(filterOrNull, child.getName());
                                 int score = childName.matches(filterOrNull, this.searchInsideWords);
                                 if (score > 0) {
-                                    completions.addLast(this.makeDbObjectCompletionItem(score, childName, contextObject, child));
+                                    completions.add(this.makeDbObjectCompletionItem(score, childName, contextObject, child));
                                 }
                             }
                         }
@@ -1513,7 +1513,7 @@ public abstract class SQLQueryCompletionContext {
                 @NotNull Collection<DBSObjectContainer> contexts,
                 @Nullable SQLQueryCompletionItem.ContextObjectInfo contextObjext,
                 @Nullable SQLQueryWordEntry filterOrNull,
-                @NotNull LinkedList<SQLQueryCompletionItem> accumulator
+                @NotNull List<SQLQueryCompletionItem> accumulator
             ) throws DBException {
                 if (request.getContext().isSearchProcedures()) {
                     this.collectImmediateChildren(
@@ -1534,7 +1534,7 @@ public abstract class SQLQueryCompletionContext {
                 @NotNull Collection<DBSObjectContainer> containers,
                 @Nullable SQLQueryCompletionItem.ContextObjectInfo contextObjext,
                 @Nullable SQLQueryWordEntry filterOrNull,
-                @NotNull LinkedList<SQLQueryCompletionItem> accumulator
+                @NotNull List<SQLQueryCompletionItem> accumulator
             ) throws DBException {
                 for (DBSObjectContainer container : containers) {
                     if (request.getContext().isSearchProcedures() && container instanceof DBSProcedureContainer pc
@@ -1546,7 +1546,7 @@ public abstract class SQLQueryCompletionContext {
                                 SQLQueryWordEntry childName = makeFilterInfo(filterOrNull, p.getName());
                                 int score = childName.matches(filterOrNull, this.searchInsideWords);
                                 if (score > 0) {
-                                    accumulator.addLast(SQLQueryCompletionItem.forProcedureObject(score, childName, contextObjext, p));
+                                    accumulator.add(SQLQueryCompletionItem.forProcedureObject(score, childName, contextObjext, p));
                                 }
                             }
                         }
@@ -1556,7 +1556,7 @@ public abstract class SQLQueryCompletionContext {
                             SQLQueryWordEntry childName = makeFilterInfo(filterOrNull, fname);
                             int score = childName.matches(filterOrNull, this.searchInsideWords);
                             if (score > 0) {
-                                accumulator.addLast(SQLQueryCompletionItem.forBuiltinFunction(score, childName, fname));
+                                accumulator.add(SQLQueryCompletionItem.forBuiltinFunction(score, childName, fname));
                             }
                         }
                     }
@@ -1569,7 +1569,7 @@ public abstract class SQLQueryCompletionContext {
                 @NotNull Collection<DBSObjectContainer> containers,
                 @Nullable SQLQueryCompletionItem.ContextObjectInfo contextObjext,
                 @Nullable SQLQueryWordEntry filterOrNull,
-                @NotNull LinkedList<SQLQueryCompletionItem> accumulator
+                @NotNull List<SQLQueryCompletionItem> accumulator
             ) throws DBException {
                 this.collectImmediateChildren(
                     monitor, knownSources, containers,
@@ -1600,12 +1600,12 @@ public abstract class SQLQueryCompletionContext {
         @Nullable SQLQueryWordEntry filterOrNull,
         @NotNull List<SQLQueryCompletionSet> results
     ) {
-        LinkedList<SQLQueryCompletionItem> items = new LinkedList<>();
+        List<SQLQueryCompletionItem> items = filterOrNull == null ? new ArrayList<>(keywords.size()) : new ArrayList<>();
         for (String s : keywords) {
             SQLQueryWordEntry filterWord = makeFilterInfo(filterOrNull, s);
             int score = filterWord.matches(filterOrNull, this.searchInsideWords);
             if (score > 0) {
-                items.addLast(SQLQueryCompletionItem.forReservedWord(score, filterWord, s));
+                items.add(SQLQueryCompletionItem.forReservedWord(score, filterWord, s));
             }
         }
         this.makeFilteredCompletionSet(filterOrNull, items, results);
