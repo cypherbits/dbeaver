@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2010-2025 DBeaver Corp and others
+ * Copyright (C) 2010-2026 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -41,7 +41,7 @@ public class SQLQuerySymbolEntry extends SQLQueryLexicalScopeItem implements SQL
     public SQLQuerySymbolEntry(@NotNull STMTreeNode syntaxNode, @NotNull String name, @NotNull String rawName, @Nullable SQLQueryMemberAccessEntry memberAccessEntry) {
         super(syntaxNode);
         this.name = name;
-        this.rawName = rawName;
+        this.rawName = rawName.equals(name) ? name : rawName;
         this.memberAccessEntry = memberAccessEntry;
     }
 
