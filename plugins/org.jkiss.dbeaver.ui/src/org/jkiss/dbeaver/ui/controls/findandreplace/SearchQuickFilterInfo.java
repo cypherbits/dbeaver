@@ -34,6 +34,7 @@ public class SearchQuickFilterInfo {
     private final Pattern pattern;
     @NotNull
     private final Predicate<String> predicate;
+    private final boolean literalAscii;
 
     public SearchQuickFilterInfo(@NotNull String text, boolean caseSensitive, boolean useRegex, boolean wholeWord) {
         this.text = text;
@@ -58,6 +59,48 @@ public class SearchQuickFilterInfo {
         }
         this.pattern = Pattern.compile(regex, patternFlags);
         this.predicate = this::stringMatch;
+        // Plain ASCII literals can be matched without the regex engine. Non-ASCII values
+        // still fall back to the pattern to preserve Unicode case-insensitive semantics.
+        this.literalAscii = !useRegex && !wholeWord && isAscii(text);
+    }
+
+    private static boolean isAscii(@NotNull String value) {
+        for (int i = 0; i < value.length(); i++) {
+            if (value.charAt(i) >= 128) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static char asciiLower(char c) {
+        return c >= 'A' && c <= 'Z' ? (char) (c + ('a' - 'A')) : c;
+    }
+
+    /**
+     * @return index of the ASCII case-insensitive match, -1 if there is no match,
+     * or -2 if a non-ASCII character was involved and the regex must be used.
+     */
+    private static int asciiIgnoreCaseIndexOf(@NotNull String string, @NotNull String text) {
+        int max = string.length() - text.length();
+        for (int i = 0; i <= max; i++) {
+            int j = 0;
+            while (j < text.length()) {
+                char left = string.charAt(i + j);
+                char right = text.charAt(j);
+                if (left >= 128 || right >= 128) {
+                    return -2;
+                }
+                if (asciiLower(left) != asciiLower(right)) {
+                    break;
+                }
+                j++;
+            }
+            if (j == text.length()) {
+                return i;
+            }
+        }
+        return -1;
     }
 
     public boolean isCaseSensitive() {
@@ -88,6 +131,15 @@ public class SearchQuickFilterInfo {
     }
 
     public boolean stringMatch(@NotNull String string) {
+        if (literalAscii) {
+            if (caseSensitive) {
+                return string.contains(text);
+            }
+            int index = asciiIgnoreCaseIndexOf(string, text);
+            if (index != -2) {
+                return index >= 0;
+            }
+        }
         return this.pattern.matcher(string).find();
     }
 }
