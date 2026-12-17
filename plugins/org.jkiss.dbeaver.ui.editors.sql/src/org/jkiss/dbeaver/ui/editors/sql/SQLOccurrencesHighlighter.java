@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2010-2024 DBeaver Corp and others
+ * Copyright (C) 2010-2026 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -49,6 +49,9 @@ class SQLOccurrencesHighlighter {
 
     static protected final Log log = Log.getLog(SQLOccurrencesHighlighter.class);
 
+    private static final int OCCURRENCE_SCAN_MARGIN = 20_000;
+    private static final long INVALID_VISIBLE_RANGE = -1L;
+
     private final SQLEditorBase editor;
     private EditorSelectionChangedListener selectionChangedListener;
     private Annotation[] occurrenceAnnotations = null;
@@ -56,6 +59,12 @@ class SQLOccurrencesHighlighter {
     private boolean markOccurrencesForSelection;
     private OccurrencesFinderJob occurrencesFinderJob;
     private OccurrencesFinderJobCanceler occurrencesFinderJobCanceler;
+    private IViewportListener viewportListener;
+    private IDocument lastScannedDocument;
+    private int lastScannedStart;
+    private int lastScannedEnd;
+    private boolean hasScannedRange;
+    private boolean hasOccurrenceTarget;
 
     private final Object LOCK_OBJECT = new Object();
 
@@ -108,18 +117,25 @@ class SQLOccurrencesHighlighter {
                     }
                     if (markOccurrencesForSelection) {
                         wordSelected = selection.getText();
-                        for (int i = 0; i < wordSelected.length(); i++) {
-                            if (!wordDetector.isWordPart(wordSelected.charAt(i))) {
-                                wordSelected = null;
-                                break;
+                        if (CommonUtils.isEmpty(wordSelected)) {
+                            wordSelected = null;
+                        } else {
+                            for (int i = 0; i < wordSelected.length(); i++) {
+                                if (!wordDetector.isWordPart(wordSelected.charAt(i))) {
+                                    wordSelected = null;
+                                    break;
+                                }
                             }
                         }
                     }
 
-                    if (wordUnderCursor == null && (CommonUtils.isEmpty(wordSelected) || wordSelected.length() < 2)) {
+                    if (CommonUtils.isEmpty(wordUnderCursor) && (CommonUtils.isEmpty(wordSelected) || wordSelected.length() < 2)) {
+                        this.hasOccurrenceTarget = false;
+                        this.invalidateScannedRange();
                         this.removeOccurrenceAnnotations();
                     } else {
-                        OccurrencesFinder finder = new OccurrencesFinder(document, wordUnderCursor, wordSelected);
+                        this.hasOccurrenceTarget = true;
+                        OccurrencesFinder finder = createOccurrencesFinder(document, wordUnderCursor, wordSelected);
                         List<OccurrencePosition> positions = finder.perform();
                         if (!CommonUtils.isEmpty(positions)) {
                             this.occurrencesFinderJob = new OccurrencesFinderJob(positions);
@@ -131,6 +147,129 @@ class SQLOccurrencesHighlighter {
                 }
             }
         }
+    }
+
+    private static long getVisibleDocumentRange(ISourceViewer viewer, IDocument document) {
+        int startOffset = viewer.getTopIndexStartOffset();
+        int endOffset = viewer.getBottomIndexEndOffset();
+        if (startOffset < 0 || endOffset < 0) {
+            return INVALID_VISIBLE_RANGE;
+        }
+        int documentLength = document.getLength();
+        if (startOffset > documentLength) {
+            startOffset = documentLength;
+        }
+        if (endOffset >= documentLength) {
+            endOffset = documentLength - 1;
+        }
+        if (endOffset < startOffset) {
+            return INVALID_VISIBLE_RANGE;
+        }
+        int endExclusive = Math.min(documentLength, endOffset + 1);
+        return ((long) startOffset << 32) | (endExclusive & 0xFFFFFFFFL);
+    }
+
+    private OccurrencesFinder createOccurrencesFinder(IDocument document, String wordUnderCursor, String wordSelected) {
+        int documentLength = document.getLength();
+        ISourceViewer viewer = editor.getViewer();
+        long visibleRange = viewer == null ? INVALID_VISIBLE_RANGE : getVisibleDocumentRange(viewer, document);
+        if (visibleRange != INVALID_VISIBLE_RANGE) {
+            int visibleStart = (int) (visibleRange >>> 32);
+            int visibleEnd = (int) visibleRange;
+            int scanStart = (int) Math.max(0L, Math.min(
+                documentLength,
+                (long) visibleStart - OCCURRENCE_SCAN_MARGIN
+            ));
+            int scanEnd = (int) Math.max(0L, Math.min(
+                documentLength,
+                (long) visibleEnd + OCCURRENCE_SCAN_MARGIN
+            ));
+            if (scanStart > scanEnd) {
+                scanStart = scanEnd;
+            }
+            // Expand only across a word that straddles a window boundary (never to whole
+            // lines), so whole-word checks at the edges see the same context as a full scan
+            // without defeating the bound on very long lines.
+            TPWordDetector wordDetector = new TPWordDetector();
+            try {
+                while (scanStart > 0 && wordDetector.isWordPart(document.getChar(scanStart - 1))) {
+                    scanStart--;
+                }
+                while (scanEnd < documentLength && wordDetector.isWordPart(document.getChar(scanEnd))) {
+                    scanEnd++;
+                }
+            } catch (BadLocationException e) {
+                // The document will report the same error when the search reads it.
+            }
+            this.lastScannedDocument = document;
+            this.lastScannedStart = scanStart;
+            this.lastScannedEnd = scanEnd;
+            this.hasScannedRange = true;
+            return new OccurrencesFinder(document, wordUnderCursor, wordSelected, scanStart, scanEnd);
+        }
+        this.lastScannedDocument = document;
+        this.lastScannedStart = 0;
+        this.lastScannedEnd = documentLength;
+        this.hasScannedRange = true;
+        return new OccurrencesFinder(document, wordUnderCursor, wordSelected);
+    }
+
+    private void invalidateScannedRange() {
+        this.hasScannedRange = false;
+        this.lastScannedDocument = null;
+    }
+
+    private void viewportChanged() {
+        if (!this.hasOccurrenceTarget
+            || !(this.markOccurrencesUnderCursor || this.markOccurrencesForSelection)) {
+            return;
+        }
+        ISourceViewer viewer = editor.getViewer();
+        if (viewer == null) {
+            return;
+        }
+        IDocument document = viewer.getDocument();
+        if (document == null) {
+            return;
+        }
+        long visibleRange = getVisibleDocumentRange(viewer, document);
+        if (visibleRange == INVALID_VISIBLE_RANGE) {
+            return;
+        }
+        if (this.hasScannedRange && document == this.lastScannedDocument) {
+            int visibleStart = (int) (visibleRange >>> 32);
+            int visibleEnd = (int) visibleRange;
+            if (visibleStart >= this.lastScannedStart && visibleEnd <= this.lastScannedEnd) {
+                return;
+            }
+        }
+        ISelectionProvider selectionProvider = editor.getSelectionProvider();
+        ISelection selection = selectionProvider == null ? null : selectionProvider.getSelection();
+        if (selection instanceof ITextSelection textSelection) {
+            updateOccurrenceAnnotations(textSelection);
+        }
+    }
+
+    private void installViewportListener() {
+        if (this.viewportListener == null) {
+            ISourceViewer viewer = editor.getViewer();
+            if (viewer != null) {
+                this.viewportListener = topIndex -> viewportChanged();
+                viewer.addViewportListener(this.viewportListener);
+            }
+        }
+    }
+
+    private void uninstallViewportListener() {
+        if (this.viewportListener != null) {
+            ISourceViewer viewer = editor.getViewer();
+            if (viewer != null) {
+                viewer.removeViewportListener(this.viewportListener);
+            }
+            this.viewportListener = null;
+        }
+        this.hasOccurrenceTarget = false;
+        invalidateScannedRange();
     }
 
     private void removeOccurrenceAnnotations() {
@@ -177,7 +316,7 @@ class SQLOccurrencesHighlighter {
             this.occurrencesFinderJobCanceler = new SQLOccurrencesHighlighter.OccurrencesFinderJobCanceler();
             this.occurrencesFinderJobCanceler.install();
         }
-
+        installViewportListener();
     }
 
     private void uninstallOccurrencesFinder() {
@@ -192,6 +331,7 @@ class SQLOccurrencesHighlighter {
             this.occurrencesFinderJobCanceler.uninstall();
             this.occurrencesFinderJobCanceler = null;
         }
+        uninstallViewportListener();
 
         this.removeOccurrenceAnnotations();
     }
@@ -217,6 +357,7 @@ class SQLOccurrencesHighlighter {
             this.selectionChangedListener.uninstall(editor.getSelectionProvider());
             this.selectionChangedListener = null;
         }
+        uninstallViewportListener();
     }
 
     void updateInput(IEditorInput input) {
@@ -381,6 +522,7 @@ class SQLOccurrencesHighlighter {
         }
 
         public void documentAboutToBeChanged(DocumentEvent event) {
+            SQLOccurrencesHighlighter.this.invalidateScannedRange();
             if (SQLOccurrencesHighlighter.this.occurrencesFinderJob != null) {
                 SQLOccurrencesHighlighter.this.occurrencesFinderJob.doCancel();
             }
@@ -394,12 +536,16 @@ class SQLOccurrencesHighlighter {
             if (oldInput != null) {
                 oldInput.removeDocumentListener(this);
             }
+            SQLOccurrencesHighlighter.this.hasOccurrenceTarget = false;
+            SQLOccurrencesHighlighter.this.invalidateScannedRange();
         }
 
         public void inputDocumentChanged(IDocument oldInput, IDocument newInput) {
             if (newInput != null) {
                 newInput.addDocumentListener(this);
             }
+            SQLOccurrencesHighlighter.this.hasOccurrenceTarget = false;
+            SQLOccurrencesHighlighter.this.invalidateScannedRange();
         }
     }
 
@@ -413,14 +559,22 @@ class SQLOccurrencesHighlighter {
     }
 
     private static class OccurrencesFinder {
-        private IDocument fDocument;
-        private String wordUnderCursor;
-        private String wordSelected;
+        private final IDocument fDocument;
+        private final String wordUnderCursor;
+        private final String wordSelected;
+        private final int rangeStart;
+        private final int rangeEnd;
 
         OccurrencesFinder(IDocument document, String wordUnderCursor, String wordSelected) {
+            this(document, wordUnderCursor, wordSelected, 0, document.getLength());
+        }
+
+        OccurrencesFinder(IDocument document, String wordUnderCursor, String wordSelected, int rangeStart, int rangeEnd) {
             this.fDocument = document;
             this.wordUnderCursor = wordUnderCursor;
             this.wordSelected = wordSelected;
+            this.rangeStart = rangeStart;
+            this.rangeEnd = rangeEnd;
         }
 
         public List<OccurrencePosition> perform() {
@@ -431,13 +585,22 @@ class SQLOccurrencesHighlighter {
             List<OccurrencePosition> positions = new ArrayList<>();
 
             try {
+                IDocument searchDocument = fDocument;
+                int baseOffset = 0;
+                if (rangeStart != 0 || rangeEnd != fDocument.getLength()) {
+                    // Search a bounded copy of the document: starting FindReplaceDocumentAdapter.find
+                    // at rangeStart is not enough because on the last match (or no match) it scans to
+                    // the end of the document it operates on.
+                    searchDocument = new Document(fDocument.get(rangeStart, rangeEnd - rangeStart));
+                    baseOffset = rangeStart;
+                }
                 if (CommonUtils.equalObjects(wordUnderCursor, wordSelected)) {
                     // Search only selected words
-                    findPositions(wordUnderCursor, positions, true);
+                    findPositions(searchDocument, baseOffset, wordUnderCursor, positions, true);
                 } else {
-                    findPositions(wordUnderCursor, positions, false);
+                    findPositions(searchDocument, baseOffset, wordUnderCursor, positions, false);
                     if (!CommonUtils.isEmpty(wordSelected)) {
-                        findPositions(wordSelected, positions, true);
+                        findPositions(searchDocument, baseOffset, wordSelected, positions, true);
                     }
                 }
 
@@ -448,15 +611,21 @@ class SQLOccurrencesHighlighter {
             return positions;
         }
 
-        private void findPositions(String searchFor, List<OccurrencePosition> positions, boolean forSelection) throws BadLocationException {
-            FindReplaceDocumentAdapter findReplaceDocumentAdapter = new FindReplaceDocumentAdapter(fDocument);
+        private static void findPositions(
+            IDocument document,
+            int baseOffset,
+            String searchFor,
+            List<OccurrencePosition> positions,
+            boolean forSelection
+        ) throws BadLocationException {
+            FindReplaceDocumentAdapter findReplaceDocumentAdapter = new FindReplaceDocumentAdapter(document);
             for (int offset = 0; ; ) {
                 IRegion region = findReplaceDocumentAdapter.find(offset, searchFor, true, false, !forSelection, false);
                 if (region == null) {
                     break;
                 }
                 positions.add(
-                    new OccurrencePosition(region.getOffset(), region.getLength(), forSelection)
+                    new OccurrencePosition(baseOffset + region.getOffset(), region.getLength(), forSelection)
                 );
                 offset = region.getOffset() + region.getLength();
             }
