@@ -47,7 +47,6 @@ import org.jkiss.dbeaver.ui.editors.sql.internal.SQLEditorActivator;
 import org.jkiss.utils.CommonUtils;
 
 import java.util.*;
-import java.util.stream.Collectors;
 
 public class SQLReconcilingStrategy implements IReconcilingStrategy, IReconcilingStrategyExtension {
     private static final Log log = Log.getLog(SQLReconcilingStrategy.class);
@@ -303,10 +302,13 @@ public class SQLReconcilingStrategy implements IReconcilingStrategy, IReconcilin
             cachedQueries = Collections.unmodifiableNavigableSet(cache.subSet(leftBound, false, rightBound, true));
         }
 
-        Collection<SQLScriptElementImpl> parsedElements = parsedQueries.stream()
-            .filter(this::deservesFolding)
-            .map(this::getExpandedScriptElement)
-            .collect(Collectors.toSet());
+        Collection<SQLScriptElementImpl> parsedElements = new HashSet<>();
+        for (SQLScriptElement element : parsedQueries) {
+            SQLScriptElementImpl expanded = getFoldingElement(element);
+            if (expanded != null) {
+                parsedElements.add(expanded);
+            }
+        }
         Map<Annotation, SQLScriptElementImpl> additions = new HashMap<>();
         Set<Integer> savedCollapsedAnnotationsOffsets = restoreCollapsedAnnotations ? getSavedCollapsedAnnotationsOffsets() : Collections.emptySet();
         for (SQLScriptElementImpl element : parsedElements) {
@@ -352,23 +354,33 @@ public class SQLReconcilingStrategy implements IReconcilingStrategy, IReconcilin
         );
     }
 
-    private boolean deservesFolding(SQLScriptElement element) {
+    @Nullable
+    private SQLScriptElementImpl getFoldingElement(SQLScriptElement element) {
         if (element instanceof SQLBatchDelimiterElement) {
-            return false;
+            return null;
         }
         int numberOfLines = getNumberOfLines(element);
         if (numberOfLines == 1) {
-            return false;
+            return null;
         }
-        if (element.getOffset() + element.getLength() != document.getLength() && expandQueryLength(element) == element.getLength()) {
-            return numberOfLines > 2;
+        int expandedLength = expandQueryLength(element);
+        if (element.getOffset() + element.getLength() != document.getLength()
+            && expandedLength == element.getLength()
+            && numberOfLines <= 2
+        ) {
+            return null;
         }
-        return true;
+        return new SQLScriptElementImpl(element.getOffset(), expandedLength);
     }
 
     private int getNumberOfLines(SQLScriptElement element) {
         try {
-            return document.getLineOfOffset(element.getOffset() + element.getLength()) - document.getLineOfOffset(element.getOffset()) + 1;
+            int offset = element.getOffset();
+            int length = element.getLength();
+            if (length <= 0) {
+                return document.getLineOfOffset(offset + length) - document.getLineOfOffset(offset) + 1;
+            }
+            return document.getNumberOfLines(offset, length);
         } catch (BadLocationException e) {
             throw new SQLReconcilingStrategyException(e);
         }
@@ -377,19 +389,24 @@ public class SQLReconcilingStrategy implements IReconcilingStrategy, IReconcilin
     //expands query to the end of the line if there are only whitespaces after it. Returns desired length.
     private int expandQueryLength(SQLScriptElement element) { //todo simplify
         int position = element.getOffset() + element.getLength();
-        while (position < document.getLength()) {
-            char c = unsafeGetChar(position);
-            if (c == '\n') {
-                if (position + 1 < document.getLength()) {
+        int documentLength = document.getLength();
+        try {
+            while (position < documentLength) {
+                char c = document.getChar(position);
+                if (c == '\n') {
+                    if (position + 1 < documentLength) {
+                        position++;
+                        break;
+                    }
+                }
+                if (Character.isWhitespace(c)) {
                     position++;
-                    break;
+                } else {
+                    return element.getLength();
                 }
             }
-            if (Character.isWhitespace(c)) {
-                position++;
-            } else {
-                return element.getLength();
-            }
+        } catch (BadLocationException e) {
+            throw new SQLReconcilingStrategyException(e);
         }
         return position - element.getOffset();
     }
@@ -397,14 +414,6 @@ public class SQLReconcilingStrategy implements IReconcilingStrategy, IReconcilin
     @NotNull
     private SQLScriptElementImpl getExpandedScriptElement(@NotNull SQLScriptElement element) {
         return new SQLScriptElementImpl(element.getOffset(), expandQueryLength(element));
-    }
-
-    private char unsafeGetChar(int index) {
-        try {
-            return document.getChar(index);
-        } catch (BadLocationException e) {
-            throw new SQLReconcilingStrategyException(e);
-        }
     }
 
     private static class SQLReconcilingStrategyException extends RuntimeException {
