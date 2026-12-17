@@ -87,7 +87,7 @@ public class SQLQueryModelRecognizer {
 
         this.executionContext = recognitionContext.getExecutionContext();
         this.dialect = recognitionContext.getDialect();
-        this.reservedWords = new HashSet<>(this.dialect.getReservedWords());
+        this.reservedWords = recognitionContext.getReservedWords();
     }
 
     /**

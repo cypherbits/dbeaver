@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2010-2025 DBeaver Corp and others
+ * Copyright (C) 2010-2026 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -26,9 +26,12 @@ import org.jkiss.dbeaver.model.sql.SQLSyntaxManager;
 import org.jkiss.dbeaver.model.stm.STMTreeNode;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Deque;
+import java.util.HashSet;
 import java.util.LinkedList;
 import java.util.List;
+import java.util.Set;
 
 /**
  * Accumulates the statistics about recognition process
@@ -53,6 +56,9 @@ public class SQLQueryRecognitionContext {
 
     @NotNull
     private final Deque<SQLQueryRecognitionProblemInfo> problems = new LinkedList<>();
+
+    @Nullable
+    private Set<String> reservedWords;
 
     private boolean errorsAsWarnings = false;
 
@@ -106,6 +112,21 @@ public class SQLQueryRecognitionContext {
     @NotNull
     SQLDialect getDialect() {
         return this.dialect;
+    }
+
+    /**
+     * Returns the dialect reserved words snapshot shared by all statements recognized with this context.
+     */
+    @NotNull
+    Set<String> getReservedWords() {
+        Set<String> result = this.reservedWords;
+        if (result == null) {
+            // Cache within a recognition pass: dialects may still add/remove keywords during
+            // initialization, so the snapshot must not outlive the context.
+            result = Collections.unmodifiableSet(new HashSet<>(this.dialect.getReservedWords()));
+            this.reservedWords = result;
+        }
+        return result;
     }
 
     @NotNull
