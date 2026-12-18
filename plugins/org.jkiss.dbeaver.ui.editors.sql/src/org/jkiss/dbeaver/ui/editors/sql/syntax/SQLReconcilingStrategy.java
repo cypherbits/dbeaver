@@ -377,7 +377,8 @@ public class SQLReconcilingStrategy implements IReconcilingStrategy, IReconcilin
         try {
             int offset = element.getOffset();
             int length = element.getLength();
-            if (length <= 0) {
+            if (length <= 0 || offset + length < 0) {
+                // Keep the original offset formula for non-positive lengths and int overflow
                 return document.getLineOfOffset(offset + length) - document.getLineOfOffset(offset) + 1;
             }
             return document.getNumberOfLines(offset, length);
