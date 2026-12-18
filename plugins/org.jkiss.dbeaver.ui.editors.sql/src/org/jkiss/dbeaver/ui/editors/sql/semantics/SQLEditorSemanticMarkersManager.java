@@ -202,9 +202,7 @@ public class SQLEditorSemanticMarkersManager {
                 }
                 SQLDocumentSyntaxContext context = this.syntaxContext;
                 if (context != null) {
-                    for (SQLScriptItemAtOffset itemAtOffset : context.getScriptItems()) {
-                        queuedOperations.put(itemAtOffset.item, true);
-                    }
+                    context.forEachScriptItem((offset, item) -> queuedOperations.put(item, true));
                 }
                 if (!clearScheduled) {
                     scheduleRefreshJob();

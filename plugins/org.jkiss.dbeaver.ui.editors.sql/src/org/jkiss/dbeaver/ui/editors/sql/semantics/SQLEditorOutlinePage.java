@@ -508,12 +508,11 @@ public class SQLEditorOutlinePage extends ContentOutlinePage implements IContent
 
         private void updateElements() {
             if (documentContext != null) {
-                this.elements = documentContext.getScriptItems().stream()
-                    .collect(Collectors.toMap(
-                        e -> e.item,
-                        e -> new OutlineScriptElementNode(this, e.offset, e.item),
-                        (a, b) -> a, LinkedHashMap::new)
-                    );
+                LinkedHashMap<SQLDocumentScriptItemSyntaxContext, OutlineNode> newElements = new LinkedHashMap<>();
+                documentContext.forEachScriptItem((offset, item) ->
+                    newElements.putIfAbsent(item, new OutlineScriptElementNode(this, offset, item))
+                );
+                this.elements = newElements;
             }
         }
 

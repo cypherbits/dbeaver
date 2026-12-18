@@ -89,6 +89,17 @@ public class SQLDocumentSyntaxContext {
     }
 
     /**
+     * Visit all script items from the document syntax context without materializing a list.
+     */
+    public void forEachScriptItem(@NotNull OffsetKeyedTreeMap.OffsetEntryConsumer<SQLDocumentScriptItemSyntaxContext> action) {
+        this.scriptItems.forEachEntry((offset, item) -> {
+            if (item != null) {
+                action.accept(offset, item);
+            }
+        });
+    }
+
+    /**
      * Find script item from the document syntax context at the provided offset
      */
     @Nullable

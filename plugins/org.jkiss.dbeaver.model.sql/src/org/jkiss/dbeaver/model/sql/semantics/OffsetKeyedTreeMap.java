@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2010-2024 DBeaver Corp and others
+ * Copyright (C) 2010-2026 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -39,6 +39,11 @@ public class OffsetKeyedTreeMap<T> {
         
         boolean next();
         boolean prev();
+    }
+
+    @FunctionalInterface
+    public interface OffsetEntryConsumer<T> {
+        void accept(int offset, T value);
     }
     
     private static class NodeAndOffset<T> {
@@ -982,6 +987,10 @@ public class OffsetKeyedTreeMap<T> {
     }
 
     public void forEach(BiConsumer<Integer, T> action) {
+        this.forEachEntry((offset, value) -> action.accept(offset, value));
+    }
+
+    public void forEachEntry(OffsetEntryConsumer<T> action) {
         if (root.isNotSentinel()) {
             int currOffset = 0;
             Node<T> node = root;
