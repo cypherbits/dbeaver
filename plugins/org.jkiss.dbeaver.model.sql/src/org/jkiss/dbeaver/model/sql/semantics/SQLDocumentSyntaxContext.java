@@ -89,7 +89,12 @@ public class SQLDocumentSyntaxContext {
     }
 
     /**
-     * Visit all script items from the document syntax context without materializing a list.
+     * Visit all script items from the document syntax context in ascending offset order
+     * without materializing a list.
+     * <p>
+     * The traversal is performed over the live tree without taking a snapshot, so the callback
+     * must not modify this context (register, remove, clear or apply deltas to script items)
+     * during the traversal.
      */
     public void forEachScriptItem(@NotNull OffsetKeyedTreeMap.OffsetEntryConsumer<SQLDocumentScriptItemSyntaxContext> action) {
         this.scriptItems.forEachEntry((offset, item) -> {

@@ -16,6 +16,7 @@
  */
 package org.jkiss.dbeaver.model.sql.semantics;
 
+import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 
 import java.util.Iterator;
@@ -990,7 +991,11 @@ public class OffsetKeyedTreeMap<T> {
         this.forEachEntry((offset, value) -> action.accept(offset, value));
     }
 
-    public void forEachEntry(OffsetEntryConsumer<T> action) {
+    /**
+     * Visit all entries in ascending offset order, including tombstone entries with a null value.
+     * The traversal is performed over the live tree, so the callback must not modify the tree.
+     */
+    public void forEachEntry(@NotNull OffsetEntryConsumer<T> action) {
         if (root.isNotSentinel()) {
             int currOffset = 0;
             Node<T> node = root;

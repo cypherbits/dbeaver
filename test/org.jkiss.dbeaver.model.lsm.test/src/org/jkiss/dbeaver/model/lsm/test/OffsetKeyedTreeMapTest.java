@@ -152,6 +152,56 @@ public class OffsetKeyedTreeMapTest extends DBeaverUnitTest {
         }
     }
 
+    @Test
+    public void testForEachEntryVisitsAllEntriesInOrderIncludingTombstones() {
+        OffsetKeyedTreeMap<Item> map = new OffsetKeyedTreeMap<>();
+        List<Entry<Item>> emptyVisit = new ArrayList<>();
+        map.forEachEntry((offset, value) -> emptyVisit.add(new Entry<>(offset, value)));
+        Assertions.assertTrue(emptyVisit.isEmpty());
+
+        Map<Integer, Item> expected = new TreeMap<>();
+        for (int i = 0; i < 15; i++) {
+            int offset = 100 + i * 10;
+            Item item = new Item();
+            map.put(offset, item);
+            expected.put(offset, item);
+        }
+
+        for (int offset : new int[]{130, 140, 150, 160, 180}) {
+            Assertions.assertNotNull(expected.remove(offset));
+            Assertions.assertTrue(map.removeAt(offset));
+        }
+        map.applyOffset(150, 5);
+        for (int offset : List.copyOf(expected.keySet())) {
+            if (offset >= 150) {
+                Item item = expected.remove(offset);
+                expected.put(offset + 5, item);
+            }
+        }
+
+        List<Entry<Item>> visitedByEntry = new ArrayList<>();
+        map.forEachEntry((offset, value) -> visitedByEntry.add(new Entry<>(offset, value)));
+        List<Entry<Item>> visitedByBiConsumer = new ArrayList<>();
+        map.forEach((offset, value) -> visitedByBiConsumer.add(new Entry<>(offset, value)));
+
+        Assertions.assertEquals(visitedByBiConsumer, visitedByEntry);
+        Assertions.assertTrue(
+            visitedByEntry.stream().anyMatch(e -> e.data == null),
+            "expected tombstone entries to be visited by forEachEntry"
+        );
+
+        int prevOffset = Integer.MIN_VALUE;
+        Map<Integer, Item> liveVisited = new TreeMap<>();
+        for (Entry<Item> entry : visitedByEntry) {
+            Assertions.assertTrue(entry.offset > prevOffset, "entries must be visited in ascending offset order");
+            prevOffset = entry.offset;
+            if (entry.data != null) {
+                Assertions.assertNull(liveVisited.put(entry.offset, entry.data));
+            }
+        }
+        Assertions.assertEquals(expected, liveVisited);
+    }
+
     @FunctionalInterface
     private interface ObjObjIntIntConsumer<A, B> {
         void accept(A a, B b, int n, int m);
