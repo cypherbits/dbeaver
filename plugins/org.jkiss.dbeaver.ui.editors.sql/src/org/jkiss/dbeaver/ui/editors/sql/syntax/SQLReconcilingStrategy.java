@@ -456,7 +456,8 @@ public class SQLReconcilingStrategy implements IReconcilingStrategy, IReconcilin
 
         @Override
         public int hashCode() {
-            return 31 * getOffset() + getLength();
+            // Equivalent to Objects.hash(getOffset(), getLength()) without varargs array and boxing
+            return 31 * (31 + getOffset()) + getLength();
         }
 
         @NotNull
