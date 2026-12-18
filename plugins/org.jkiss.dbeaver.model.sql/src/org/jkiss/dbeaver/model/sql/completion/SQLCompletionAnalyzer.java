@@ -427,7 +427,7 @@ public class SQLCompletionAnalyzer implements DBRRunnableParametrized<DBRProgres
             if (matchedKeywords.isEmpty() && !CommonUtils.isEmpty(request.getWordPart())) {
                 // Keyword assist
                 matchedKeywords = syntaxManager.getDialect().getMatchedKeywords(request.getWordPart());
-                if (!request.isSimpleMode()) {
+                if (!request.isSimpleMode() && matchedKeywords.size() > 1) {
                     // Sort using fuzzy match
                     Locale locale = Locale.getDefault();
                     String wordPartLower = request.getWordPart().toLowerCase(locale);

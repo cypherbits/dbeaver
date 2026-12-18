@@ -30,6 +30,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 
+import java.util.Collection;
 import java.util.List;
 
 import static org.jkiss.dbeaver.model.sql.analyzer.builder.Builder.Consumer.empty;
@@ -96,6 +97,31 @@ public class SQLCompletionAnalyzerTest extends DBeaverUnitTest {
             Assertions.assertEquals(1, proposals.size());
             Assertions.assertEquals("WHERE", proposals.get(0).getReplacementString());
         }
+    }
+
+    @Test
+    public void testKeywordCompletionSortsMatchedKeywords() throws DBException {
+        GenericSQLDialect dialect = new GenericSQLDialect() {
+            {
+                addSQLKeyword("ZALPHA");
+                addSQLKeyword("ZBETA");
+                addSQLKeyword("ZGAMMA");
+            }
+
+            @Override
+            public Collection<String> getCompletionStatementKeywords() {
+                return List.of("SELECT", "ZALPHA", "ZBETA", "ZGAMMA");
+            }
+        };
+        RequestResult request = RequestBuilder.empty().dialect(dialect).prepare();
+
+        Assertions.assertEquals(
+            List.of("ZALPHA", "ZBETA", "ZGAMMA"),
+            request.request("Z|", false).stream().map(SQLCompletionProposalBase::getReplacementString).toList());
+        Assertions.assertEquals(
+            List.of("SELECT"),
+            request.request("SEL|", false).stream().map(SQLCompletionProposalBase::getReplacementString).toList());
+        Assertions.assertTrue(request.request("QQQ|", false).isEmpty());
     }
 
     @Test
