@@ -266,8 +266,9 @@ public class SQLIdentifierDetector extends TPWordDetector {
             id.identStart = wordStart;
             id.identEnd = wordEnd;
 
-            StringBuilder sb = null;
             // Explore identifier to the left
+            int leftStart = -1;
+            int leftLength = 0;
             for (int i = prevCount; i - 2 >= 0;) {
                 long sepSpan = prevTokens[--i];
                 int sepOffset = spanOffset(sepSpan);
@@ -279,16 +280,21 @@ public class SQLIdentifierDetector extends TPWordDetector {
                 if (!spanIsNamePart(nameSpan)) {
                     break;
                 }
-                int nameOffset = spanOffset(nameSpan);
-                int nameLength = spanLength(nameSpan);
-                String sepText = document.get(sepOffset, sepLength);
-                String prefixWord = document.get(nameOffset, nameLength);
-                if (sb == null) {
-                    sb = new StringBuilder(word);
+                leftStart = i;
+                leftLength += sepLength + spanLength(nameSpan);
+                id.identStart = spanOffset(nameSpan);
+            }
+            StringBuilder sb = null;
+            if (leftStart >= 0) {
+                // Assemble the identifier once from left to right to avoid quadratic insert(0) on long chains
+                sb = new StringBuilder(leftLength + word.length());
+                for (int i = leftStart; i < prevCount; i += 2) {
+                    long nameSpan = prevTokens[i];
+                    long sepSpan = prevTokens[i + 1];
+                    sb.append(document.get(spanOffset(nameSpan), spanLength(nameSpan)));
+                    sb.append(document.get(spanOffset(sepSpan), spanLength(sepSpan)));
                 }
-                sb.insert(0, sepText);
-                sb.insert(0, prefixWord);
-                id.identStart = nameOffset;
+                sb.append(word);
             }
             // Explore identifier to the right
             while (true) {
