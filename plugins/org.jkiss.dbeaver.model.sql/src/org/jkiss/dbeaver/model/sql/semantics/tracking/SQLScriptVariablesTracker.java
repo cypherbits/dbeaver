@@ -49,6 +49,11 @@ public interface SQLScriptVariablesTracker {
     /**
      * Creates the tracker matching the dialect's variable lifetime, optionally using a document as the
      * authoritative text source so tracked elements do not retain per-statement text copies.
+     * <p>
+     * Tracked elements must originate from the supplied document. Resolution fails closed: when the document text at
+     * an element's offsets no longer matches its recorded fingerprint (for example after document changes that were
+     * not reported through {@link #applyDelta} or reconciled), lookups return empty variables until the document
+     * matches again or the tracker state is cleared or reconciled.
      *
      * @param variableScope configured variable scope, or {@code null} when tracking is unsupported or disabled
      * @param document source document for resolving tracked statement text, or {@code null} to retain text

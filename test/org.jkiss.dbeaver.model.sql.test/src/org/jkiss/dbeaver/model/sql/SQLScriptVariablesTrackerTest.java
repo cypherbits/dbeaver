@@ -729,6 +729,29 @@ public class SQLScriptVariablesTrackerTest extends DBeaverUnitTest {
     }
 
     @Test
+    public void documentBackedTrackerRejectsHashCollisionAndRecovers() {
+        String trackedText = "DECLARE @Aa INT";
+        String collidingText = "DECLARE @BB INT";
+        Assertions.assertEquals(trackedText.length(), collidingText.length());
+        Assertions.assertEquals(trackedText.hashCode(), collidingText.hashCode());
+
+        Document document = new Document(trackedText + ";");
+        SQLScriptVariablesTracker tracker = SQLScriptVariablesTracker.create(SQLScriptVariableScope.SCRIPT, document);
+        tracker.trackElements(List.of(variableQuery(trackedText, 0, trackedText.length())));
+        SQLQueryRecognitionContext context = createContext(new VoidProgressMonitor());
+
+        document.set(collidingText + ";");
+        SQLQueryVariablesSubset rejected = tracker.getVisibleVariablesAt(context, document.getLength());
+        context.reset();
+        Assertions.assertTrue(rejected.getVariables().isEmpty());
+
+        document.set(trackedText + ";");
+        SQLQueryVariablesSubset restored = tracker.getVisibleVariablesAt(context, document.getLength());
+        context.reset();
+        Assertions.assertEquals(List.of("@Aa"), names(restored));
+    }
+
+    @Test
     public void documentBackedTrackerHandlesCrlfAndLoneCrFallback() {
         String crlfText = "DECLARE\r\n@value INT;";
         Document crlfDocument = new Document(crlfText);

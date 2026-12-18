@@ -349,19 +349,20 @@ public class SQLBackgroundParsingJob {
     public void setup() {
         synchronized (this.syncRoot) {
             SQLDialect dialect = this.obtainCurrentSqlDialect(this.editor.getExecutionContext());
-            this.variablesTrackingContext.setup(dialect);
-            if (this.editor.getTextViewer() != null) {
-                if (!this.isSetup) {
-                    this.editor.getTextViewer().addTextInputListener(this.documentListener);
-                    this.editor.getTextViewer().addViewportListener(this.documentListener);
-                    this.isSetup = true;
+            TextViewer textViewer = this.editor.getTextViewer();
+            if (this.document == null && textViewer != null) {
+                IDocument document = textViewer.getDocument();
+                if (document != null) {
+                    this.document = document;
+                    this.document.addDocumentListener(this.documentListener);
                 }
-                if (this.document == null) {
-                    IDocument document = this.editor.getTextViewer().getDocument();
-                    if (document != null) {
-                        this.document = document;
-                        this.document.addDocumentListener(this.documentListener);
-                    }
+            }
+            this.variablesTrackingContext.setup(dialect);
+            if (textViewer != null) {
+                if (!this.isSetup) {
+                    textViewer.addTextInputListener(this.documentListener);
+                    textViewer.addViewportListener(this.documentListener);
+                    this.isSetup = true;
                 }
                 this.reset();
             }

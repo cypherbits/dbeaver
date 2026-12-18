@@ -23,7 +23,6 @@ import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.model.sql.SQLBatchDelimiterElement;
 import org.jkiss.dbeaver.model.sql.SQLQuery;
 import org.jkiss.dbeaver.model.sql.SQLScriptElement;
-import org.jkiss.dbeaver.model.sql.SQLUtils;
 import org.jkiss.dbeaver.model.sql.semantics.OffsetKeyedTreeMap;
 import org.jkiss.dbeaver.model.sql.semantics.OffsetKeyedTreeMap.NodesIterator;
 import org.jkiss.dbeaver.model.sql.semantics.SQLQueryVariableInfo;
@@ -105,6 +104,10 @@ abstract class AbstractSQLScriptVariablesTracker implements SQLScriptVariablesTr
         }
     }
 
+    private static final long TEXT_HASH_OFFSET_BASIS = 0xcbf29ce484222325L;
+    private static final long TEXT_HASH_ALT_OFFSET_BASIS = 0xbf58476d1ce4e5b9L;
+    private static final long TEXT_HASH_PRIME = 0x9e3779b97f4a7c15L;
+
     /**
      * Minimal immutable representation retained from parser output. Variable text supports lazy recognition, while
      * batch delimiters define scope boundaries without requiring a semantic model.
@@ -113,8 +116,7 @@ abstract class AbstractSQLScriptVariablesTracker implements SQLScriptVariablesTr
         int length,
         @Nullable String variableStatementText,
         int variableStatementLength,
-        int variableStatementHash,
-        boolean batchDelimiter
+        long variableStatementHash
     ) {
         /** Creates parser-derived structural knowledge, retaining text when it cannot be safely resolved from the document. */
         @NotNull
@@ -122,15 +124,7 @@ abstract class AbstractSQLScriptVariablesTracker implements SQLScriptVariablesTr
             @NotNull SQLScriptElement element,
             @Nullable IDocument document
         ) {
-            String text = element.getOriginalText();
-            boolean documentBacked = canUseDocumentText(element, document, text);
-            return new TrackedElement(
-                element.getLength(),
-                documentBacked ? null : text,
-                text.length(),
-                text.hashCode(),
-                false
-            );
+            return createVariableStatement(element, document);
         }
 
         /** Creates structural knowledge backed by a successfully accepted variable-statement model. */
@@ -139,21 +133,59 @@ abstract class AbstractSQLScriptVariablesTracker implements SQLScriptVariablesTr
             @NotNull SQLScriptElement element,
             @Nullable IDocument document
         ) {
+            return createVariableStatement(element, document);
+        }
+
+        /** Computes the statement fingerprint and checks line endings in a single pass over the text. */
+        @NotNull
+        private static TrackedElement createVariableStatement(
+            @NotNull SQLScriptElement element,
+            @Nullable IDocument document
+        ) {
             String text = element.getOriginalText();
-            boolean documentBacked = canUseDocumentText(element, document, text);
+            int length = text.length();
+            long hash = 0;
+            boolean documentBacked = false;
+            if (document != null && length <= element.getLength()) {
+                int firstCr = text.indexOf('\r');
+                if (firstCr == -1) {
+                    documentBacked = true;
+                } else if (!containsLoneCarriageReturn(text, firstCr)) {
+                    // Lone CR normalization can expand text beyond its raw document span, so verify CR-bearing text exactly.
+                    try {
+                        documentBacked = text.equals(document.get(element.getOffset(), length));
+                    } catch (BadLocationException e) {
+                        documentBacked = false;
+                    }
+                }
+            }
+            if (documentBacked) {
+                hash = fingerprintText(text);
+            }
             return new TrackedElement(
                 element.getLength(),
                 documentBacked ? null : text,
-                text.length(),
-                text.hashCode(),
-                false
+                length,
+                hash
             );
+        }
+
+        private static boolean containsLoneCarriageReturn(@NotNull String text, int firstCr) {
+            int length = text.length();
+            for (int cr = firstCr; cr != -1; cr = text.indexOf('\r', cr + 1)) {
+                boolean precededByLineFeed = cr > 0 && text.charAt(cr - 1) == '\n';
+                boolean followedByLineFeedOrEnd = cr == length - 1 || text.charAt(cr + 1) == '\n';
+                if (!precededByLineFeed && !followedByLineFeedOrEnd) {
+                    return true;
+                }
+            }
+            return false;
         }
 
         /** Creates a structural batch boundary that carries no variable-statement text. */
         @NotNull
         protected static TrackedElement batchDelimiter(@NotNull SQLBatchDelimiterElement element) {
-            return new TrackedElement(element.getLength(), null, -1, 0, true);
+            return new TrackedElement(element.getLength(), null, -1, 0);
         }
 
         /** Returns whether this element represents a variable statement whose text can be resolved lazily. */
@@ -161,36 +193,9 @@ abstract class AbstractSQLScriptVariablesTracker implements SQLScriptVariablesTr
             return this.variableStatementLength >= 0;
         }
 
-        private static boolean canUseDocumentText(
-            @NotNull SQLScriptElement element,
-            @Nullable IDocument document,
-            @NotNull String text
-        ) {
-            if (document == null || text.length() > element.getLength() || containsLoneCarriageReturn(text)) {
-                return false;
-            }
-            if (text.indexOf('\r') == -1) {
-                return true;
-            }
-            // Lone CR normalization can expand text beyond its raw document span, so verify CR-bearing text exactly.
-            try {
-                return text.equals(document.get(element.getOffset(), text.length()));
-            } catch (BadLocationException e) {
-                return false;
-            }
-        }
-
-        private static boolean containsLoneCarriageReturn(@NotNull String text) {
-            for (int i = 0; i < text.length(); i++) {
-                if (text.charAt(i) == '\r') {
-                    boolean precededByLineFeed = i > 0 && text.charAt(i - 1) == '\n';
-                    boolean followedByLineFeedOrEnd = i == text.length() - 1 || text.charAt(i + 1) == '\n';
-                    if (!precededByLineFeed && !followedByLineFeedOrEnd) {
-                        return true;
-                    }
-                }
-            }
-            return false;
+        /** Returns whether this element is a structural batch boundary. */
+        boolean batchDelimiter() {
+            return this.variableStatementLength < 0;
         }
 
         /** Returns the first document position affected by this element. */
@@ -270,14 +275,47 @@ abstract class AbstractSQLScriptVariablesTracker implements SQLScriptVariablesTr
             throw new VariableStatementTextUnavailableException();
         }
         try {
-            String text = SQLUtils.fixLineFeeds(this.document.get(offset, element.variableStatementLength()));
-            if (text.length() != element.variableStatementLength() || text.hashCode() != element.variableStatementHash()) {
+            String text = this.document.get(offset, element.variableStatementLength());
+            if (text.length() != element.variableStatementLength() || fingerprintText(text) != element.variableStatementHash()) {
                 throw new VariableStatementTextUnavailableException();
             }
             return text;
         } catch (BadLocationException e) {
             throw new VariableStatementTextUnavailableException();
         }
+    }
+
+    /**
+     * Computes a 64-bit content fingerprint in 8-char blocks, preserving character positions and order.
+     */
+    private static long fingerprintText(@NotNull String text) {
+        int length = text.length();
+        long hash = TEXT_HASH_OFFSET_BASIS;
+        long tailHash = TEXT_HASH_OFFSET_BASIS ^ TEXT_HASH_ALT_OFFSET_BASIS;
+        int i = 0;
+        int limit = length - 7;
+        for (; i < limit; i += 8) {
+            long first = ((long) text.charAt(i) << 48)
+                | ((long) text.charAt(i + 1) << 32)
+                | ((long) text.charAt(i + 2) << 16)
+                | text.charAt(i + 3);
+            long second = ((long) text.charAt(i + 4) << 48)
+                | ((long) text.charAt(i + 5) << 32)
+                | ((long) text.charAt(i + 6) << 16)
+                | text.charAt(i + 7);
+            hash = (hash ^ first) * TEXT_HASH_PRIME;
+            tailHash = (tailHash ^ second) * TEXT_HASH_PRIME;
+        }
+        for (; i < length; i++) {
+            hash = (hash ^ text.charAt(i)) * TEXT_HASH_PRIME;
+        }
+        long mixed = hash ^ Long.rotateLeft(tailHash, 29);
+        mixed ^= mixed >>> 33;
+        mixed *= 0xff51afd7ed558ccdL;
+        mixed ^= mixed >>> 33;
+        mixed *= 0xc4ceb9fe1a85ec53L;
+        mixed ^= mixed >>> 33;
+        return mixed;
     }
 
     static final class VariableStatementTextUnavailableException extends RuntimeException {
