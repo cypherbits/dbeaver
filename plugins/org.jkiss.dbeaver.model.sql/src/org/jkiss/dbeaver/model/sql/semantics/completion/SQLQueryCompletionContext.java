@@ -74,6 +74,10 @@ public abstract class SQLQueryCompletionContext {
         SQLQuerySymbolClass.RESERVED
     );
 
+    // Small initial capacity for filtered keyword lists: avoids allocating the default 10-element backing array
+    // for the common 0..4 matches while keeping the unfiltered path exact-sized.
+    private static final int FILTERED_KEYWORD_COMPLETION_INITIAL_CAPACITY = 4;
+
     /**
      * Returns maximum length of all keywords
      */
@@ -1600,12 +1604,30 @@ public abstract class SQLQueryCompletionContext {
         @Nullable SQLQueryWordEntry filterOrNull,
         @NotNull List<SQLQueryCompletionSet> results
     ) {
-        List<SQLQueryCompletionItem> items = filterOrNull == null ? new ArrayList<>(keywords.size()) : new ArrayList<>();
-        for (String s : keywords) {
-            SQLQueryWordEntry filterWord = makeFilterInfo(filterOrNull, s);
-            int score = filterWord.matches(filterOrNull, this.searchInsideWords);
-            if (score > 0) {
-                items.add(SQLQueryCompletionItem.forReservedWord(score, filterWord, s));
+        List<SQLQueryCompletionItem> items;
+        if (filterOrNull == null) {
+            items = new ArrayList<>(keywords.size());
+            for (String s : keywords) {
+                SQLQueryWordEntry filterWord = makeFilterInfo(null, s);
+                int score = filterWord.matches(filterOrNull, this.searchInsideWords);
+                if (score > 0) {
+                    items.add(SQLQueryCompletionItem.forReservedWord(score, filterWord, s));
+                }
+            }
+        } else {
+            items = null;
+            for (String s : keywords) {
+                SQLQueryWordEntry filterWord = makeFilterInfo(filterOrNull, s);
+                int score = filterWord.matches(filterOrNull, this.searchInsideWords);
+                if (score > 0) {
+                    if (items == null) {
+                        items = new ArrayList<>(Math.min(keywords.size(), FILTERED_KEYWORD_COMPLETION_INITIAL_CAPACITY));
+                    }
+                    items.add(SQLQueryCompletionItem.forReservedWord(score, filterWord, s));
+                }
+            }
+            if (items == null) {
+                items = new ArrayList<>();
             }
         }
         this.makeFilteredCompletionSet(filterOrNull, items, results);
