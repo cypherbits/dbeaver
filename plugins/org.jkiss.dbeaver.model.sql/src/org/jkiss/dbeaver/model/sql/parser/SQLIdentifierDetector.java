@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2010-2025 DBeaver Corp and others
+ * Copyright (C) 2010-2026 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -19,7 +19,6 @@ package org.jkiss.dbeaver.model.sql.parser;
 import org.eclipse.jface.text.BadLocationException;
 import org.eclipse.jface.text.IDocument;
 import org.eclipse.jface.text.IRegion;
-import org.eclipse.jface.text.Region;
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.model.sql.SQLDialect;
@@ -29,11 +28,8 @@ import org.jkiss.dbeaver.model.text.parser.TPRuleBasedScanner;
 import org.jkiss.dbeaver.model.text.parser.TPToken;
 import org.jkiss.dbeaver.model.text.parser.TPTokenAbstract;
 import org.jkiss.dbeaver.model.text.parser.TPWordDetector;
-import org.jkiss.utils.Pair;
 
-import java.util.ArrayList;
-import java.util.LinkedList;
-import java.util.List;
+import java.util.Arrays;
 
 /**
  * Determines whether a given character is valid as part of an SQL identifier.
@@ -186,6 +182,31 @@ public class SQLIdentifierDetector extends TPWordDetector {
         }
     }
 
+    private static long packSpan(int offset, int length, boolean namePart) {
+        return ((long) (offset | (namePart ? 0x80000000 : 0)) << 32) | (length & 0xffffffffL);
+    }
+
+    private static int spanOffset(long packed) {
+        return ((int) (packed >>> 32)) & 0x7fffffff;
+    }
+
+    private static int spanLength(long packed) {
+        return (int) packed;
+    }
+
+    private static boolean spanIsNamePart(long packed) {
+        return ((int) (packed >>> 32)) < 0;
+    }
+
+    private boolean containsSeparator(@NotNull IDocument document, int offset, int length) throws BadLocationException {
+        for (int i = 0; i < length; i++) {
+            if (document.getChar(offset + i) == structSeparator) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     /**
      * Returns identifier under cursor position or empty word region
      */
@@ -194,87 +215,126 @@ public class SQLIdentifierDetector extends TPWordDetector {
         if (ruleManager == null) {
             return detectIdentifier(document, region);
         }
-        
+
         final WordRegion id = new WordRegion(region.getOffset());
         try {
             IRegion line = document.getLineInformationOfOffset(region.getOffset());
-        
+
             final TPRuleBasedScanner scanner = new TPRuleBasedScanner();
             scanner.setRules(ruleManager.getAllRules());
             scanner.setRange(document, line.getOffset(), line.getLength());
-            
-            List<Pair<TPToken, Region>> tokens = new ArrayList<>();
-            int tokenIndex = -1;
-    
+
+            final int cursor = region.getOffset();
+            long[] prevTokens = null;
+            int prevCount = 0;
+            int wordStart = -1, wordEnd = -1;
+
             TPToken token = scanner.nextToken();
             while (!token.isEOF()) {
                 if (token instanceof TPTokenAbstract && !token.isWhitespace()) {
-                    if (scanner.getTokenOffset() <= region.getOffset() && scanner.getTokenEndOffset() > region.getOffset()) {
+                    int tokStart = scanner.getTokenOffset();
+                    int tokEnd = scanner.getTokenEndOffset();
+                    if (tokStart > cursor) {
+                        return id; // cursor is before this token and no token covered it
+                    }
+                    if (tokStart <= cursor && tokEnd > cursor) {
                         if (!TableReferencesAnalyzer.isNamePartToken(token)) {
                             return id; // there is no identifier at the given position
                         }
-                        tokenIndex = tokens.size();
+                        wordStart = tokStart;
+                        wordEnd = tokEnd;
+                        break;
                     }
-                    tokens.add(new Pair<>(token, new Region(scanner.getTokenOffset(), scanner.getTokenLength())));
+                    if (prevTokens == null) {
+                        prevTokens = new long[8];
+                    } else if (prevCount == prevTokens.length) {
+                        prevTokens = Arrays.copyOf(prevTokens, prevCount * 2);
+                    }
+                    prevTokens[prevCount++] = packSpan(tokStart, tokEnd - tokStart,
+                        TableReferencesAnalyzer.isNamePartToken(token));
                 }
                 token = scanner.nextToken();
             }
-            if (tokenIndex == -1) {
+            if (wordStart < 0) {
                 return id;
             }
-            
-            LinkedList<String> parts = new LinkedList<>();
-            {
-                Region r = tokens.get(tokenIndex).getSecond();
-                String word = document.get(r.getOffset(), r.getLength());
-                parts.add(word);
-                id.word = word;
-                id.wordStart = r.getOffset();
-                id.wordEnd = r.getOffset() + r.getLength();
-                id.identStart = id.wordStart;
-                id.identEnd = id.wordEnd;
-            }
+
+            String word = document.get(wordStart, wordEnd - wordStart);
+            id.word = word;
+            id.wordStart = wordStart;
+            id.wordEnd = wordEnd;
+            id.identStart = wordStart;
+            id.identEnd = wordEnd;
+
+            StringBuilder sb = null;
             // Explore identifier to the left
-            for (int i = tokenIndex; i - 2 >= 0;) {
-                i--;
-                Region maybeSepRegion = tokens.get(i).getSecond();
-                String maybeSepText = document.get(maybeSepRegion.getOffset(), maybeSepRegion.getLength());
-                if (maybeSepText.indexOf(structSeparator) < 0) {
+            for (int i = prevCount; i - 2 >= 0;) {
+                long sepSpan = prevTokens[--i];
+                int sepOffset = spanOffset(sepSpan);
+                int sepLength = spanLength(sepSpan);
+                if (!containsSeparator(document, sepOffset, sepLength)) {
                     break;
                 }
-                i--;
-                if (!TableReferencesAnalyzer.isNamePartToken(tokens.get(i).getFirst())) {
+                long nameSpan = prevTokens[--i];
+                if (!spanIsNamePart(nameSpan)) {
                     break;
                 }
-                Region prefixWordRegion = tokens.get(i).getSecond();
-                String prefixWord = document.get(prefixWordRegion.getOffset(), prefixWordRegion.getLength());
-                parts.addFirst(maybeSepText);
-                parts.addFirst(prefixWord);
-                id.identStart = prefixWordRegion.getOffset();
+                int nameOffset = spanOffset(nameSpan);
+                int nameLength = spanLength(nameSpan);
+                String sepText = document.get(sepOffset, sepLength);
+                String prefixWord = document.get(nameOffset, nameLength);
+                if (sb == null) {
+                    sb = new StringBuilder(word);
+                }
+                sb.insert(0, sepText);
+                sb.insert(0, prefixWord);
+                id.identStart = nameOffset;
             }
             // Explore identifier to the right
-            for (int i = tokenIndex; i + 2 < tokens.size();) {
-                i++;
-                Region maybeSepRegion = tokens.get(i).getSecond();
-                String maybeSepText = document.get(maybeSepRegion.getOffset(), maybeSepRegion.getLength());
-                if (maybeSepText.indexOf(structSeparator) < 0) {
+            while (true) {
+                TPToken sepToken = nextFilteredToken(scanner);
+                if (sepToken == null) {
                     break;
                 }
-                i++;
-                if (!TableReferencesAnalyzer.isNamePartToken(tokens.get(i).getFirst())) {
+                int sepOffset = scanner.getTokenOffset();
+                int sepLength = scanner.getTokenLength();
+                if (!containsSeparator(document, sepOffset, sepLength)) {
                     break;
                 }
-                Region suffixWordRegion = tokens.get(i).getSecond();
-                String suffixWord = document.get(suffixWordRegion.getOffset(), suffixWordRegion.getLength());
-                parts.addLast(maybeSepText);
-                parts.addLast(suffixWord);
-                id.identEnd = suffixWordRegion.getOffset() + suffixWordRegion.getLength();
+                TPToken nameToken = nextFilteredToken(scanner);
+                if (nameToken == null) {
+                    break;
+                }
+                if (!TableReferencesAnalyzer.isNamePartToken(nameToken)) {
+                    break;
+                }
+                int nameOffset = scanner.getTokenOffset();
+                int nameLength = scanner.getTokenLength();
+                String sepText = document.get(sepOffset, sepLength);
+                String suffixWord = document.get(nameOffset, nameLength);
+                if (sb == null) {
+                    sb = new StringBuilder(word);
+                }
+                sb.append(sepText).append(suffixWord);
+                id.identEnd = nameOffset + nameLength;
             }
 
-            id.identifier = String.join("", parts);
+            id.identifier = sb != null ? sb.toString() : word;
             return id;
         } catch (BadLocationException e) {
             return id;
         }
+    }
+
+    @Nullable
+    private static TPToken nextFilteredToken(TPRuleBasedScanner scanner) {
+        TPToken token = scanner.nextToken();
+        while (!token.isEOF()) {
+            if (token instanceof TPTokenAbstract && !token.isWhitespace()) {
+                return token;
+            }
+            token = scanner.nextToken();
+        }
+        return null;
     }
 }
