@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2010-2025 DBeaver Corp and others
+ * Copyright (C) 2010-2026 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -46,6 +46,8 @@ public class SQLCompletionProposalBase extends CompletionProposalBase {
     private static final Log log = Log.getLog(SQLCompletionProposalBase.class);
 
     private final SQLCompletionRequest request;
+    @Nullable
+    private final DBPDataSource proposalDataSource;
 
     /**
      * The string to be displayed in the completion proposal popup.
@@ -91,14 +93,29 @@ public class SQLCompletionProposalBase extends CompletionProposalBase {
         DBPNamedObject object,
         Map<String, Object> params
     ) {
+        this(request, displayString, replacementString, cursorPosition, image, proposalType, description, object, params, false);
+    }
+
+    protected SQLCompletionProposalBase(
+        SQLCompletionRequest request,
+        String displayString,
+        String replacementString,
+        int cursorPosition,
+        @Nullable DBPImage image,
+        DBPKeywordType proposalType,
+        String description,
+        DBPNamedObject object,
+        Map<String, Object> params,
+        boolean lazyReplacementFull
+    ) {
         this.request = request;
-        DBPDataSource dataSource = request.getContext().getDataSource();
+        this.proposalDataSource = request.getContext().getDataSource();
 
         this.displayString = displayString;
         this.replacementString = replacementString;
-        this.replacementFull = dataSource == null ?
-            replacementString :
-            DBUtils.getUnQuotedIdentifier(dataSource, replacementString.toLowerCase(Locale.ENGLISH)); // Convert to lower to compare IN VALIDATE FUNCTION
+        if (!lazyReplacementFull) {
+            this.replacementFull = computeReplacementFull(this.proposalDataSource, replacementString);
+        }
         this.cursorPosition = cursorPosition;
         this.image = image;
         this.proposalType = proposalType;
@@ -256,6 +273,21 @@ public class SQLCompletionProposalBase extends CompletionProposalBase {
 
     public String getReplacementString() {
         return replacementString;
+    }
+
+    private static String computeReplacementFull(@Nullable DBPDataSource dataSource, String replacementString) {
+        return dataSource == null ?
+            replacementString :
+            DBUtils.getUnQuotedIdentifier(dataSource, replacementString.toLowerCase(Locale.ENGLISH));
+    }
+
+    protected String getReplacementFull() {
+        String full = this.replacementFull;
+        if (full == null) {
+            full = computeReplacementFull(this.proposalDataSource, replacementString);
+            this.replacementFull = full;
+        }
+        return full;
     }
 
     public int getReplacementOffset() {

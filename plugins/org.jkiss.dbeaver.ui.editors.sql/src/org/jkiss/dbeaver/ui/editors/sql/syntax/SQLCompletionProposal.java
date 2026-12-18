@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2010-2025 DBeaver Corp and others
+ * Copyright (C) 2010-2026 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -57,7 +57,9 @@ public class SQLCompletionProposal extends SQLCompletionProposalBase implements 
 
     private static final Log log = Log.getLog(SQLCompletionProposal.class);
 
-    private final String replacementLast;
+    private String replacementLast;
+    private volatile boolean replacementLastComputed;
+    private final char structSeparator;
     
     private boolean isNeverAddSpaceAfter = false;
 
@@ -72,17 +74,22 @@ public class SQLCompletionProposal extends SQLCompletionProposalBase implements 
         DBPNamedObject object,
         Map<String, Object> params)
     {
-        super(request, displayString, replacementString, cursorPosition, image, proposalType, description, object, params);
-        int divPos = this.replacementFull.lastIndexOf(request.getContext().getSyntaxManager().getStructSeparator());
-        if (divPos == -1) {
-            this.replacementLast = null;
-        } else {
-            this.replacementLast = this.replacementFull.substring(divPos + 1);
-        }
+        super(request, displayString, replacementString, cursorPosition, image, proposalType, description, object, params, true);
+        this.structSeparator = request.getContext().getSyntaxManager().getStructSeparator();
         Object paramAlias = params.get(SQLCompletionProposalBase.PARAM_NO_SPACE);
         if (paramAlias != null && ((boolean) paramAlias)) {
             isNeverAddSpaceAfter = true;
         }
+    }
+
+    private String getReplacementLast() {
+        if (!replacementLastComputed) {
+            String full = getReplacementFull();
+            int divPos = full.lastIndexOf(this.structSeparator);
+            replacementLast = divPos == -1 ? null : full.substring(divPos + 1);
+            replacementLastComputed = true;
+        }
+        return replacementLast;
     }
 
     @Override
@@ -217,19 +224,21 @@ public class SQLCompletionProposal extends SQLCompletionProposalBase implements 
         }
         String wordLower = wordPart.toLowerCase(Locale.ENGLISH);
         if (!CommonUtils.isEmpty(wordPart)) {
+            String full = getReplacementFull();
+            String last = getReplacementLast();
             boolean matchContains = dataSource != null && dataSource.getContainer().getPreferenceStore().getBoolean(SQLPreferenceConstants.PROPOSALS_MATCH_CONTAINS);
             boolean matched;
             if (getObject() == null || !matchContains) {
                 // For keywords use strict matching
-                matched = (matchContains ? replacementFull.contains(wordLower) : replacementFull.startsWith(wordLower)) &&
-                    (CommonUtils.isEmpty(event.getText()) || replacementFull.contains(event.getText().toLowerCase(Locale.ENGLISH))) ||
-                    (this.replacementLast != null && this.replacementLast.startsWith(wordLower));
+                matched = (matchContains ? full.contains(wordLower) : full.startsWith(wordLower)) &&
+                    (CommonUtils.isEmpty(event.getText()) || full.contains(event.getText().toLowerCase(Locale.ENGLISH))) ||
+                    (last != null && last.startsWith(wordLower));
             } else {
                 // For objects use fuzzy matching
-                int score = TextUtils.fuzzyScore(replacementFull, wordLower);
+                int score = TextUtils.fuzzyScore(full, wordLower);
                 matched = (score > 0 &&
-                    (CommonUtils.isEmpty(event.getText()) || TextUtils.fuzzyScore(replacementFull, event.getText()) > 0)) ||
-                    (this.replacementLast != null && TextUtils.fuzzyScore(this.replacementLast, wordLower) > 0);
+                    (CommonUtils.isEmpty(event.getText()) || TextUtils.fuzzyScore(full, event.getText()) > 0)) ||
+                    (last != null && TextUtils.fuzzyScore(last, wordLower) > 0);
                 if (matched) {
                     setProposalScore(score);
                 }
