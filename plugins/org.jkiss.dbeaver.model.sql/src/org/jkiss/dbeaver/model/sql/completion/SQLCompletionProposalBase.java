@@ -21,8 +21,10 @@ import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.Log;
 import org.jkiss.dbeaver.model.*;
+import org.jkiss.dbeaver.model.impl.sql.AbstractSQLDialect;
 import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
 import org.jkiss.dbeaver.model.runtime.VoidProgressMonitor;
+import org.jkiss.dbeaver.model.sql.SQLDialect;
 import org.jkiss.dbeaver.model.sql.parser.SQLWordPartDetector;
 import org.jkiss.dbeaver.model.struct.DBSObject;
 import org.jkiss.dbeaver.model.struct.DBSObjectReference;
@@ -310,9 +312,25 @@ public class SQLCompletionProposalBase extends CompletionProposalBase {
         return displayString;
     }
 
+    private static final ClassValue<Boolean> USES_DEFAULT_IS_QUOTED_IDENTIFIER = new ClassValue<>() {
+        @Override
+        protected Boolean computeValue(Class<?> type) {
+            try {
+                return type.getMethod("isQuotedIdentifier", String.class).getDeclaringClass() == AbstractSQLDialect.class;
+            } catch (NoSuchMethodException e) {
+                return false;
+            }
+        }
+    };
+
     // The proposal may contain identifier containing alias. Let's handle it using this ugly hack for now
     private static boolean containsQuotedIdentifier(@NotNull DBPDataSource dataSource, @NotNull String string) {
-        final String[][] quotes = dataSource.getSQLDialect().getIdentifierQuoteStrings();
+        final SQLDialect dialect = dataSource.getSQLDialect();
+        if (!USES_DEFAULT_IS_QUOTED_IDENTIFIER.get(dialect.getClass())) {
+            // Custom isQuotedIdentifier implementations must stay authoritative
+            return containsQuotedIdentifierWithDialect(dataSource, dialect, string);
+        }
+        final String[][] quotes = dialect.getIdentifierQuoteStrings();
         if (quotes == null) {
             return false;
         }
@@ -341,10 +359,6 @@ public class SQLCompletionProposalBase extends CompletionProposalBase {
             final int last = string.lastIndexOf(pair[1]);
             if (last > 0) {
                 final int prefixLength = last + 1;
-                if (prefixLength > stringLength) {
-                    // Preserve original behavior for malformed quote pairs with an empty closing quote
-                    string.substring(0, prefixLength);
-                }
                 for (String[] checkPair : quotes) {
                     final String open = checkPair[0];
                     final String close = checkPair[1];
@@ -354,6 +368,30 @@ public class SQLCompletionProposalBase extends CompletionProposalBase {
                         return true;
                     }
                 }
+            }
+        }
+        return false;
+    }
+
+    private static boolean containsQuotedIdentifierWithDialect(
+        @NotNull DBPDataSource dataSource,
+        @NotNull SQLDialect dialect,
+        @NotNull String string
+    ) {
+        final String[][] quotes = dialect.getIdentifierQuoteStrings();
+        if (quotes == null) {
+            return false;
+        }
+        if (DBUtils.isQuotedIdentifier(dataSource, string)) {
+            return true;
+        }
+        for (String[] pair : quotes) {
+            if (!string.startsWith(pair[0])) {
+                continue;
+            }
+            final int last = string.lastIndexOf(pair[1]);
+            if (last > 0 && DBUtils.isQuotedIdentifier(dataSource, string.substring(0, last + 1))) {
+                return true;
             }
         }
         return false;
