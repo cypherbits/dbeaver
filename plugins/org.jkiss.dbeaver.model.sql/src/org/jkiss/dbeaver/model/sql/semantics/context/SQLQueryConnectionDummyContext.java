@@ -449,24 +449,29 @@ public class SQLQueryConnectionDummyContext extends SQLQueryConnectionContext {
 
     @Nullable
     private DBSEntity getOrPrepareDummyTable(@NotNull List<String> tableName) {
-        List<String> rawTableName = tableName.stream().map(s -> s == null ? null : this.dialect.getUnquotedIdentifier(s)).toList();
+        int tableNameSize = tableName.size();
+        String[] rawTableName = new String[tableNameSize];
+        for (int i = 0; i < tableNameSize; i++) {
+            String s = tableName.get(i);
+            rawTableName[i] = s == null ? null : this.dialect.getUnquotedIdentifier(s);
+        }
         DummyDbObject container = this.dummyDataSource;
 
         // create catalogs
-        for (int i = 0; i < rawTableName.size() - 2; i++) {
+        for (int i = 0; i < tableNameSize - 2; i++) {
             DummyDbObject catalog = container;
             Map<String, DummyDbObject> children  = catalog.getChildrenMapImpl();
-            String namePart = rawTableName.get(i);
+            String namePart = rawTableName[i];
             if (namePart == null) {
                 return null;
             }
             container = children.computeIfAbsent(namePart, k -> prepareCatalog(catalog, k, children.size()));
         }
         // create schema
-        if (rawTableName.size() > 1) {
+        if (tableNameSize > 1) {
             DummyDbObject catalog = container;
             Map<String, DummyDbObject> children  = catalog.getChildrenMapImpl();
-            String namePart = rawTableName.get(rawTableName.size() - 2);
+            String namePart = rawTableName[tableNameSize - 2];
             if (namePart == null) {
                 return null;
             }
@@ -476,7 +481,7 @@ public class SQLQueryConnectionDummyContext extends SQLQueryConnectionContext {
         {
             DummyDbObject schema = container;
             Map<String, DummyDbObject> children  = schema.getChildrenMapImpl();
-            String namePart = rawTableName.get(rawTableName.size() - 1);
+            String namePart = rawTableName[tableNameSize - 1];
             if (namePart == null) {
                 return null;
             }
