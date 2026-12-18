@@ -81,6 +81,7 @@ import org.mockito.Mockito;
 
 import java.lang.reflect.Proxy;
 import java.util.*;
+import java.util.concurrent.atomic.AtomicInteger;
 
 public class SQLQueryModelRecognizerTest extends DBeaverUnitTest {
 
@@ -2095,6 +2096,67 @@ public class SQLQueryModelRecognizerTest extends DBeaverUnitTest {
             model != null && model.getQueryModel() == null,
             sql + " didn't return a fallback model at checkpoint " + cancellationPoint + " but should have"
         );
+    }
+
+    @Test
+    public void reservedWordsAreCachedPerRecognitionContext() {
+        AtomicInteger calls = new AtomicInteger();
+        BasicSQLDialect dialect = new BasicSQLDialect() {
+            @NotNull
+            @Override
+            public Collection<String> getReservedWords() {
+                calls.incrementAndGet();
+                return super.getReservedWords();
+            }
+        };
+        SQLQueryRecognitionContext context = createContext(new VoidProgressMonitor(), dialect);
+        for (int i = 0; i < 5; i++) {
+            context.reset();
+            SQLQueryModel model = SQLQueryModelRecognizer.recognizeQuery(context, "SELECT foo FROM bar");
+            Assertions.assertNotNull(model);
+        }
+        Assertions.assertEquals(1, calls.get());
+
+        SQLQueryRecognitionContext nextContext = createContext(new VoidProgressMonitor(), dialect);
+        SQLQueryModel model = SQLQueryModelRecognizer.recognizeQuery(nextContext, "SELECT 1");
+        Assertions.assertNotNull(model);
+        Assertions.assertEquals(2, calls.get());
+    }
+
+    @Test
+    public void reservedWordsSnapshotIsScopedToRecognitionContext() {
+        class MutableDialect extends BasicSQLDialect {
+            void addKeyword(String keyword) {
+                addSQLKeyword(keyword);
+            }
+        }
+        MutableDialect dialect = new MutableDialect();
+        SQLQueryRecognitionContext context = createContext(new VoidProgressMonitor(), dialect);
+        context.reset();
+        SQLQueryModel before = SQLQueryModelRecognizer.recognizeQuery(context, "CALL TESTKW()");
+        Assertions.assertNotNull(before);
+        Assertions.assertEquals(SQLQuerySymbolClass.UNKNOWN, symbolClassOf(before, "TESTKW"));
+
+        dialect.addKeyword("TESTKW");
+        context.reset();
+        SQLQueryModel during = SQLQueryModelRecognizer.recognizeQuery(context, "CALL TESTKW()");
+        Assertions.assertNotNull(during);
+        Assertions.assertEquals(SQLQuerySymbolClass.UNKNOWN, symbolClassOf(during, "TESTKW"));
+
+        SQLQueryRecognitionContext nextContext = createContext(new VoidProgressMonitor(), dialect);
+        nextContext.reset();
+        SQLQueryModel after = SQLQueryModelRecognizer.recognizeQuery(nextContext, "CALL TESTKW()");
+        Assertions.assertNotNull(after);
+        Assertions.assertEquals(SQLQuerySymbolClass.RESERVED, symbolClassOf(after, "TESTKW"));
+    }
+
+    @NotNull
+    private static SQLQuerySymbolClass symbolClassOf(@NotNull SQLQueryModel model, @NotNull String name) {
+        SQLQuerySymbolEntry entry = model.getAllSymbols().stream()
+            .filter(symbol -> symbol.getRawName().equals(name))
+            .findFirst()
+            .orElseThrow();
+        return entry.getSymbolClass();
     }
 
     @NotNull

@@ -116,6 +116,9 @@ public class SQLQueryRecognitionContext {
 
     /**
      * Returns the dialect reserved words snapshot shared by all statements recognized with this context.
+     * The snapshot is built once per context and survives {@link #reset()}: keyword changes made to the
+     * dialect while the context is alive are intentionally observed only by a new context (one context
+     * is expected per recognition pass), and the snapshot is released together with the context.
      */
     @NotNull
     Set<String> getReservedWords() {
