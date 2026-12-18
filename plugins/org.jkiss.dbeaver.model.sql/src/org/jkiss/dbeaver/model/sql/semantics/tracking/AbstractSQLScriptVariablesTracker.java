@@ -16,11 +16,14 @@
  */
 package org.jkiss.dbeaver.model.sql.semantics.tracking;
 
+import org.eclipse.jface.text.BadLocationException;
+import org.eclipse.jface.text.IDocument;
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.model.sql.SQLBatchDelimiterElement;
 import org.jkiss.dbeaver.model.sql.SQLQuery;
 import org.jkiss.dbeaver.model.sql.SQLScriptElement;
+import org.jkiss.dbeaver.model.sql.SQLUtils;
 import org.jkiss.dbeaver.model.sql.semantics.OffsetKeyedTreeMap;
 import org.jkiss.dbeaver.model.sql.semantics.OffsetKeyedTreeMap.NodesIterator;
 import org.jkiss.dbeaver.model.sql.semantics.SQLQueryVariableInfo;
@@ -109,28 +112,85 @@ abstract class AbstractSQLScriptVariablesTracker implements SQLScriptVariablesTr
     protected record TrackedElement(
         int length,
         @Nullable String variableStatementText,
+        int variableStatementLength,
+        int variableStatementHash,
         boolean batchDelimiter
     ) {
-        /** Creates parser-derived structural knowledge, retaining text only for parser-identified variable statements. */
+        /** Creates parser-derived structural knowledge, retaining text when it cannot be safely resolved from the document. */
         @NotNull
-        protected static TrackedElement variableStatement(@NotNull SQLScriptElement element) {
+        protected static TrackedElement variableStatement(
+            @NotNull SQLScriptElement element,
+            @Nullable IDocument document
+        ) {
+            String text = element.getOriginalText();
+            boolean documentBacked = canUseDocumentText(element, document, text);
             return new TrackedElement(
                 element.getLength(),
-                element instanceof SQLQuery query && query.hasVariableKeyword() ? element.getOriginalText() : null,
+                documentBacked ? null : text,
+                text.length(),
+                text.hashCode(),
                 false
             );
         }
 
         /** Creates structural knowledge backed by a successfully accepted variable-statement model. */
         @NotNull
-        protected static TrackedElement analyzedVariableStatement(@NotNull SQLScriptElement element) {
-            return new TrackedElement(element.getLength(), element.getOriginalText(), false);
+        protected static TrackedElement analyzedVariableStatement(
+            @NotNull SQLScriptElement element,
+            @Nullable IDocument document
+        ) {
+            String text = element.getOriginalText();
+            boolean documentBacked = canUseDocumentText(element, document, text);
+            return new TrackedElement(
+                element.getLength(),
+                documentBacked ? null : text,
+                text.length(),
+                text.hashCode(),
+                false
+            );
         }
 
         /** Creates a structural batch boundary that carries no variable-statement text. */
         @NotNull
         protected static TrackedElement batchDelimiter(@NotNull SQLBatchDelimiterElement element) {
-            return new TrackedElement(element.getLength(), null, true);
+            return new TrackedElement(element.getLength(), null, -1, 0, true);
+        }
+
+        /** Returns whether this element represents a variable statement whose text can be resolved lazily. */
+        boolean hasVariableStatementText() {
+            return this.variableStatementLength >= 0;
+        }
+
+        private static boolean canUseDocumentText(
+            @NotNull SQLScriptElement element,
+            @Nullable IDocument document,
+            @NotNull String text
+        ) {
+            if (document == null || text.length() > element.getLength() || containsLoneCarriageReturn(text)) {
+                return false;
+            }
+            if (text.indexOf('\r') == -1) {
+                return true;
+            }
+            // Lone CR normalization can expand text beyond its raw document span, so verify CR-bearing text exactly.
+            try {
+                return text.equals(document.get(element.getOffset(), text.length()));
+            } catch (BadLocationException e) {
+                return false;
+            }
+        }
+
+        private static boolean containsLoneCarriageReturn(@NotNull String text) {
+            for (int i = 0; i < text.length(); i++) {
+                if (text.charAt(i) == '\r') {
+                    boolean precededByLineFeed = i > 0 && text.charAt(i - 1) == '\n';
+                    boolean followedByLineFeedOrEnd = i == text.length() - 1 || text.charAt(i + 1) == '\n';
+                    if (!precededByLineFeed && !followedByLineFeedOrEnd) {
+                        return true;
+                    }
+                }
+            }
+            return false;
         }
 
         /** Returns the first document position affected by this element. */
@@ -178,10 +238,53 @@ abstract class AbstractSQLScriptVariablesTracker implements SQLScriptVariablesTr
     @NotNull
     private final OffsetKeyedTreeMap<TrackedElement> trackedElements = new OffsetKeyedTreeMap<>();
     /**
+     * Optional authoritative document text source. When present, tracked variable statements are resolved from it
+     * by offset instead of retaining per-statement String copies.
+     */
+    @Nullable
+    private final IDocument document;
+    /**
      * Inclusive end of the contiguous document prefix whose relevant elements and absences have been observed.
      * Pending observation advances this frontier only after its elements and invalidation are consumed.
      */
     private int lastObservedPosition = -1;
+
+    protected AbstractSQLScriptVariablesTracker(@Nullable IDocument document) {
+        this.document = document;
+    }
+
+    @Nullable
+    protected final IDocument getDocument() {
+        return this.document;
+    }
+
+    @Nullable
+    protected final String resolveVariableStatementText(@NotNull TrackedElement element, int offset) {
+        if (element.variableStatementText() != null) {
+            return element.variableStatementText();
+        }
+        if (!element.hasVariableStatementText()) {
+            return null;
+        }
+        if (this.document == null) {
+            throw new VariableStatementTextUnavailableException();
+        }
+        try {
+            String text = SQLUtils.fixLineFeeds(this.document.get(offset, element.variableStatementLength()));
+            if (text.length() != element.variableStatementLength() || text.hashCode() != element.variableStatementHash()) {
+                throw new VariableStatementTextUnavailableException();
+            }
+            return text;
+        } catch (BadLocationException e) {
+            throw new VariableStatementTextUnavailableException();
+        }
+    }
+
+    static final class VariableStatementTextUnavailableException extends RuntimeException {
+        VariableStatementTextUnavailableException() {
+            super(null, null, false, false);
+        }
+    }
 
     @Override
     public final int getLastCoveredPosition() {

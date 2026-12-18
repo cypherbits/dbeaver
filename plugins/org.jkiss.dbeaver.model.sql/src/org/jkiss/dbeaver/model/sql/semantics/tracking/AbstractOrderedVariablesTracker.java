@@ -16,6 +16,7 @@
  */
 package org.jkiss.dbeaver.model.sql.semantics.tracking;
 
+import org.eclipse.jface.text.IDocument;
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.model.sql.SQLScriptElement;
@@ -90,7 +91,11 @@ abstract class AbstractOrderedVariablesTracker extends AbstractSQLScriptVariable
     /**
      * Creates an ordered tracker with empty snapshots of the requested positional lifetime.
      */
-    protected AbstractOrderedVariablesTracker(@NotNull SQLScriptVariableScope variableScope) {
+    protected AbstractOrderedVariablesTracker(
+        @NotNull SQLScriptVariableScope variableScope,
+        @Nullable IDocument document
+    ) {
+        super(document);
         this.emptyVariables = SQLQueryVariablesSubset.makeSnapshot(variableScope, Collections.emptyMap());
     }
 
@@ -122,7 +127,7 @@ abstract class AbstractOrderedVariablesTracker extends AbstractSQLScriptVariable
         if (!(model.getQueryModel() instanceof SQLQueryVariableStatementModel)) {
             return;
         }
-        TrackedElement analyzedElement = TrackedElement.analyzedVariableStatement(element);
+        TrackedElement analyzedElement = TrackedElement.analyzedVariableStatement(element, this.getDocument());
         synchronized (this.getStateLock()) {
             this.consumeQueuedElements();
             int itemOffset = element.getOffset();
@@ -243,12 +248,18 @@ abstract class AbstractOrderedVariablesTracker extends AbstractSQLScriptVariable
         if (this.scopesDirty) {
             this.scopes.put(0, new ScopeState(this.emptyVariables));
         }
-        int registeredThrough = this.registerElementsInRange(
-            context,
-            this.scopes,
-            previouslyValidThrough,
-            position
-        );
+        int registeredThrough;
+        try {
+            registeredThrough = this.registerElementsInRange(
+                context,
+                this.scopes,
+                previouslyValidThrough,
+                position
+            );
+        } catch (AbstractSQLScriptVariablesTracker.VariableStatementTextUnavailableException e) {
+            this.resetDerivedState();
+            return false;
+        }
         this.scopesDirty = false;
         this.scopesValidThrough = Math.max(this.scopesValidThrough, registeredThrough);
         return registeredThrough >= position && !context.getMonitor().isCanceled();
@@ -277,7 +288,7 @@ abstract class AbstractOrderedVariablesTracker extends AbstractSQLScriptVariable
         while ((element = iterator.getCurrValue()) != null && element.coverageStart(iterator.getCurrOffset()) <= position) {
             int elementOffset = iterator.getCurrOffset();
             this.registerScopeBoundaries(scopes, elementOffset, element, previouslyValidThrough, position);
-            if (element.variableStatementText() != null &&
+            if (element.hasVariableStatementText() &&
                 elementOffset >= previouslyValidThrough && elementOffset < position
             ) {
                 OffsetKeyedTreeMap.ValueAndOffset<ScopeState> scope = findFloor(scopes, elementOffset);
@@ -290,21 +301,24 @@ abstract class AbstractOrderedVariablesTracker extends AbstractSQLScriptVariable
                     if (context.getMonitor().isCanceled()) {
                         return elementOffset;
                     }
-                    SQLQueryModel model = SQLQueryModelRecognizer.recognizeVariableStatement(
-                        context,
-                        element.variableStatementText(),
-                        inputVariables
-                    );
-                    if (context.getMonitor().isCanceled()) {
-                        return elementOffset;
+                    String variableStatementText = this.resolveVariableStatementText(element, elementOffset);
+                    if (variableStatementText != null) {
+                        SQLQueryModel model = SQLQueryModelRecognizer.recognizeVariableStatement(
+                            context,
+                            variableStatementText,
+                            inputVariables
+                        );
+                        if (context.getMonitor().isCanceled()) {
+                            return elementOffset;
+                        }
+                        inputVariables = registerVariableOperations(
+                            scope,
+                            elementOffset,
+                            Objects.requireNonNull(inputVariables),
+                            effectiveVariables,
+                            getIntroducedVariables(model)
+                        );
                     }
-                    inputVariables = registerVariableOperations(
-                        scope,
-                        elementOffset,
-                        Objects.requireNonNull(inputVariables),
-                        effectiveVariables,
-                        getIntroducedVariables(model)
-                    );
                 }
             }
             if (!iterator.next()) {

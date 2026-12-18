@@ -16,6 +16,7 @@
  */
 package org.jkiss.dbeaver.model.sql.semantics.tracking;
 
+import org.eclipse.jface.text.IDocument;
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.model.sql.SQLScriptElement;
@@ -27,14 +28,14 @@ import org.jkiss.dbeaver.model.sql.SQLScriptVariableScope;
  */
 final class ScriptVariablesTracker extends AbstractOrderedVariablesTracker {
     /** Creates one document-wide ordered variable scope. */
-    ScriptVariablesTracker() {
-        super(SQLScriptVariableScope.SCRIPT);
+    ScriptVariablesTracker(@Nullable IDocument document) {
+        super(SQLScriptVariableScope.SCRIPT, document);
     }
 
     @Nullable
     @Override
     protected TrackedElement createTrackedElement(@NotNull SQLScriptElement element) {
-        return isVariableStatement(element) ? TrackedElement.variableStatement(element) : null;
+        return isVariableStatement(element) ? TrackedElement.variableStatement(element, this.getDocument()) : null;
     }
 
 }

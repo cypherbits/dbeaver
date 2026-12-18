@@ -96,7 +96,7 @@ public class SQLBackgroundParsingJob {
                     .getBoolean(SQLModelPreferences.TRACK_SCRIPT_VARIABLES)
                     ? dialect.getScriptVariableScope()
                     : null;
-                this.tracker = SQLScriptVariablesTracker.create(this.variableScope);
+                this.tracker = SQLScriptVariablesTracker.create(this.variableScope, document);
                 this.subscribe();
             }
         }
@@ -132,7 +132,7 @@ public class SQLBackgroundParsingJob {
                 this.unsubscribe();
                 this.invalidatedDocumentStamp = Long.MIN_VALUE;
                 if (this.tracker != null) {
-                    this.tracker = SQLScriptVariablesTracker.create(this.variableScope);
+                    this.tracker = SQLScriptVariablesTracker.create(this.variableScope, document);
                     this.subscribe();
                 }
             }

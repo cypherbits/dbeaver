@@ -16,6 +16,7 @@
  */
 package org.jkiss.dbeaver.model.sql.semantics.tracking;
 
+import org.eclipse.jface.text.IDocument;
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.model.sql.SQLBatchDelimiterElement;
@@ -29,8 +30,8 @@ import org.jkiss.dbeaver.model.sql.semantics.OffsetKeyedTreeMap;
  */
 final class BatchVariablesTracker extends AbstractOrderedVariablesTracker {
     /** Creates ordered variable scopes separated by batch delimiters. */
-    BatchVariablesTracker() {
-        super(SQLScriptVariableScope.BATCH);
+    BatchVariablesTracker(@Nullable IDocument document) {
+        super(SQLScriptVariableScope.BATCH, document);
     }
 
     @Nullable
@@ -39,7 +40,7 @@ final class BatchVariablesTracker extends AbstractOrderedVariablesTracker {
         if (element instanceof SQLBatchDelimiterElement delimiter) {
             return TrackedElement.batchDelimiter(delimiter);
         }
-        return isVariableStatement(element) ? TrackedElement.variableStatement(element) : null;
+        return isVariableStatement(element) ? TrackedElement.variableStatement(element, this.getDocument()) : null;
     }
 
     @Override

@@ -16,6 +16,7 @@
  */
 package org.jkiss.dbeaver.model.sql;
 
+import org.eclipse.jface.text.Document;
 import org.jkiss.code.NotNull;
 import org.jkiss.dbeaver.model.impl.sql.BasicSQLDialect;
 import org.jkiss.dbeaver.model.runtime.VoidProgressMonitor;
@@ -705,6 +706,53 @@ public class SQLScriptVariablesTrackerTest extends DBeaverUnitTest {
         fixture.tracker.trackElements(List.of(variableQuery("SET @value = 1", 0, 14)));
 
         Assertions.assertTrue(fixture.visibleAt(20).getVariables().isEmpty());
+    }
+
+    @Test
+    public void documentBackedTrackerResolvesAndRetriesAfterMismatch() {
+        String text = "DECLARE @value INT;";
+        Document document = new Document(text);
+        SQLScriptVariablesTracker tracker = SQLScriptVariablesTracker.create(SQLScriptVariableScope.SCRIPT, document);
+        SQLQuery query = variableQuery("DECLARE @value INT", 0, 18);
+        tracker.trackElements(List.of(query));
+        SQLQueryRecognitionContext context = createContext(new VoidProgressMonitor());
+
+        document.set("DECLARE @other INT;");
+        SQLQueryVariablesSubset missing = tracker.getVisibleVariablesAt(context, text.length());
+        context.reset();
+        Assertions.assertTrue(missing.getVariables().isEmpty());
+
+        document.set(text);
+        SQLQueryVariablesSubset resolved = tracker.getVisibleVariablesAt(context, text.length());
+        context.reset();
+        Assertions.assertEquals(List.of("@value"), names(resolved));
+    }
+
+    @Test
+    public void documentBackedTrackerHandlesCrlfAndLoneCrFallback() {
+        String crlfText = "DECLARE\r\n@value INT;";
+        Document crlfDocument = new Document(crlfText);
+        SQLScriptVariablesTracker crlfTracker = SQLScriptVariablesTracker.create(SQLScriptVariableScope.SCRIPT, crlfDocument);
+        SQLQuery crlfQuery = variableQuery("DECLARE\r\n@value INT", 0, 19);
+        crlfTracker.trackElements(List.of(crlfQuery));
+        SQLQueryRecognitionContext context = createContext(new VoidProgressMonitor());
+        Assertions.assertEquals(
+            List.of("@value"),
+            names(crlfTracker.getVisibleVariablesAt(context, crlfText.length()))
+        );
+        context.reset();
+
+        String loneCrText = "DECLARE\r@value INT;";
+        String normalizedText = "DECLARE\r\n@value INT";
+        Document loneCrDocument = new Document(loneCrText);
+        SQLScriptVariablesTracker loneCrTracker = SQLScriptVariablesTracker.create(SQLScriptVariableScope.SCRIPT, loneCrDocument);
+        SQLQuery loneCrQuery = variableQuery(normalizedText, 0, normalizedText.length());
+        loneCrTracker.trackElements(List.of(loneCrQuery));
+        Assertions.assertEquals(
+            List.of("@value"),
+            names(loneCrTracker.getVisibleVariablesAt(context, loneCrText.length()))
+        );
+        context.reset();
     }
 
     @NotNull

@@ -75,7 +75,7 @@ public class LspSQLCompletionContextParser {
         var variableScope = parserContext.getPreferenceStore().getBoolean(SQLModelPreferences.TRACK_SCRIPT_VARIABLES)
             ? dialect.getScriptVariableScope()
             : null;
-        SQLScriptVariablesTracker variablesTracker = SQLScriptVariablesTracker.create(variableScope);
+        SQLScriptVariablesTracker variablesTracker = SQLScriptVariablesTracker.create(variableScope, document);
         variablesTracker.trackElements(scriptItems);
         SQLQueryRecognitionContext recognitionContext = new SQLQueryRecognitionContext(
             monitor,

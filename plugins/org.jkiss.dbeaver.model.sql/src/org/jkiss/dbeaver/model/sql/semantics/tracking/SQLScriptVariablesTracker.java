@@ -16,6 +16,7 @@
  */
 package org.jkiss.dbeaver.model.sql.semantics.tracking;
 
+import org.eclipse.jface.text.IDocument;
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.model.sql.SQLBatchDelimiterElement;
@@ -42,12 +43,28 @@ public interface SQLScriptVariablesTracker {
      */
     @NotNull
     static SQLScriptVariablesTracker create(@Nullable SQLScriptVariableScope variableScope) {
+        return create(variableScope, null);
+    }
+
+    /**
+     * Creates the tracker matching the dialect's variable lifetime, optionally using a document as the
+     * authoritative text source so tracked elements do not retain per-statement text copies.
+     *
+     * @param variableScope configured variable scope, or {@code null} when tracking is unsupported or disabled
+     * @param document source document for resolving tracked statement text, or {@code null} to retain text
+     * @return a tracker that implements the requested lifetime semantics
+     */
+    @NotNull
+    static SQLScriptVariablesTracker create(
+        @Nullable SQLScriptVariableScope variableScope,
+        @Nullable IDocument document
+    ) {
         if (variableScope == null) {
             return new NoOpVariablesTracker();
         }
         return switch (variableScope) {
-            case SCRIPT -> new ScriptVariablesTracker();
-            case BATCH -> new BatchVariablesTracker();
+            case SCRIPT -> new ScriptVariablesTracker(document);
+            case BATCH -> new BatchVariablesTracker(document);
             case SESSION -> new SessionVariablesTracker();
         };
     }
