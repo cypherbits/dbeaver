@@ -159,7 +159,8 @@ public class SQLQueryExpressionMapper extends SQLQueryTreeMapper<SQLQueryRowsSou
                 SubsourcesMap subsources = new SubsourcesMap(cc, n);
                 List<STMTreeNode> childNodes = n.findNonErrorChildren();
                 SQLQueryRowsSourceModel source = subsources.getOrEmpty(childNodes.get(0));
-                for (STMTreeNode childNode : childNodes.subList(1, childNodes.size())) {
+                for (int i = 1, size = childNodes.size(); i < size; i++) {
+                    STMTreeNode childNode = childNodes.get(i);
                     List<SQLQuerySymbolEntry> corresponding = r.collectColumnNameList(childNode);
                     SQLQueryRowsSourceModel nextSource = subsources.getOrEmpty(childNode);
                     Interval range = Interval.of(n.getRealInterval().a, childNode.getRealInterval().b);
@@ -181,7 +182,8 @@ public class SQLQueryExpressionMapper extends SQLQueryTreeMapper<SQLQueryRowsSou
                 SubsourcesMap subsources = new SubsourcesMap(cc, n);
                 List<STMTreeNode> childNodes = n.findNonErrorChildren();
                 SQLQueryRowsSourceModel source = subsources.getOrEmpty(childNodes.get(0));
-                for (STMTreeNode childNode : childNodes.subList(1, childNodes.size())) {
+                for (int i = 1, size = childNodes.size(); i < size; i++) {
+                    STMTreeNode childNode = childNodes.get(i);
                     List<SQLQuerySymbolEntry> corresponding = r.collectColumnNameList(childNode);
                     SQLQueryRowsSourceModel nextSource = subsources.getOrEmpty(childNode);
                     Interval range = Interval.of(n.getRealInterval().a, childNode.getRealInterval().b);
@@ -204,7 +206,8 @@ public class SQLQueryExpressionMapper extends SQLQueryTreeMapper<SQLQueryRowsSou
                 SubsourcesMap subsources = new SubsourcesMap(cc, n);
                 List<STMTreeNode> childNodes = n.findNonErrorChildren();
                 SQLQueryRowsSourceModel source = subsources.getOrEmpty(childNodes.get(0));
-                for (STMTreeNode childNode : childNodes.subList(1, childNodes.size())) {
+                for (int i = 1, size = childNodes.size(); i < size; i++) {
+                    STMTreeNode childNode = childNodes.get(i);
                     if (!(childNode instanceof STMTreeTermNode)) {
                         final SQLQueryRowsSourceModel currSource = source;
                         final SQLQueryRowsSourceModel nextSource = subsources.getOrNull(childNode);
