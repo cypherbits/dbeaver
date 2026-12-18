@@ -1581,13 +1581,24 @@ public class SQLEditorOutlinePage extends ContentOutlinePage implements IContent
         @Nullable
         @Override
         public Object visitTableStatementDrop(@NotNull SQLQueryTableDropModel dropStatement, OutlineQueryNode node) {
-            String tableNames =  dropStatement.getTables() == null || dropStatement.getTables().isEmpty() ? SQLConstants.QUESTION
-                : dropStatement.getTables().stream()
-                    .filter(Objects::nonNull)
-                    .map(SQLQueryRowsTableDataModel::getName)
-                    .filter(Objects::nonNull)
-                    .map(SQLQueryComplexName::getNameString)
-                    .collect(Collectors.joining(", "));
+            String tableNames;
+            if (dropStatement.getTables() == null || dropStatement.getTables().isEmpty()) {
+                tableNames = SQLConstants.QUESTION;
+            } else {
+                StringBuilder sb = new StringBuilder(Math.min(dropStatement.getTables().size(), 1 << 16) * 16);
+                boolean first = true;
+                for (SQLQueryRowsTableDataModel table : dropStatement.getTables()) {
+                    if (table == null || table.getName() == null) {
+                        continue;
+                    }
+                    if (!first) {
+                        sb.append(", ");
+                    }
+                    first = false;
+                    sb.append(table.getName().getNameString());
+                }
+                tableNames = sb.toString();
+            }
             String nodeName =  "DROP " + (dropStatement.isView() ? "VIEW" : "TABLE")
                 + (dropStatement.getIfExists() ? " IF EXISTS " : " ") + tableNames;
             this.makeNode(
