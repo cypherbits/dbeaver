@@ -148,29 +148,25 @@ public class SQLEditorSemanticMarkersManager {
         } catch (CoreException e) {
             log.debug("Error deleting problem markers: " + e.getMessage());
         }
-        if (!this.annotations.isEmpty()) {
+        if (!markersDeleted) {
             for (Deque<SQLSemanticErrorAnnotation> itemAnnotations : this.annotations.values()) {
                 for (SQLSemanticErrorAnnotation annotation : itemAnnotations) {
-                    if (!markersDeleted) {
-                        IMarker marker = annotation.getMarker();
-                        try {
-                            marker.setAttribute(SQLSemanticErrorAnnotation.MARKER_ATTRIBUTE_NAME, null);
-                        } catch (CoreException e) {
-                            log.debug("Error dissociating problem marker", e);
-                        }
+                    IMarker marker = annotation.getMarker();
+                    try {
+                        marker.setAttribute(SQLSemanticErrorAnnotation.MARKER_ATTRIBUTE_NAME, null);
+                    } catch (CoreException e) {
+                        log.debug("Error dissociating problem marker", e);
                     }
                     annotationModel.removeAnnotation(annotation);
-                    if (!markersDeleted) {
-                        try {
-                            annotation.getMarker().delete();
-                        } catch (CoreException e) {
-                            log.debug("Error deleting problem marker", e);
-                        }
+                    try {
+                        marker.delete();
+                    } catch (CoreException e) {
+                        log.debug("Error deleting problem marker", e);
                     }
                 }
             }
-            this.annotations.clear();
         }
+        this.annotations.clear();
     }
 
     private void updateItemMarkers(
@@ -199,6 +195,9 @@ public class SQLEditorSemanticMarkersManager {
             if (reuseIndex >= 0) {
                 SQLSemanticErrorAnnotation annotation = oldAnnotations.get(reuseIndex);
                 reused[reuseIndex] = true;
+                if (annotation.getProblemInfo() != problemInfo) {
+                    annotation.updateProblemInfo(problemInfo);
+                }
                 itemAnnotations.addLast(annotation);
                 severestAnnotationsByLine.compute(problemLine, (k, v) -> (v == null ||
                     annotation.getProblemMarkerSeverity() > v.getProblemMarkerSeverity()
@@ -254,17 +253,50 @@ public class SQLEditorSemanticMarkersManager {
         int preferredIndex,
         @NotNull SQLQueryRecognitionProblemInfo problemInfo
     ) {
-        if (preferredIndex < oldAnnotations.size() && !reused[preferredIndex]
-            && isAttached(annotationModel, oldAnnotations.get(preferredIndex))
-            && isSameProblem(oldAnnotations.get(preferredIndex), problemInfo)
-        ) {
-            return preferredIndex;
-        }
-        for (int i = 0; i < oldAnnotations.size(); i++) {
-            if (!reused[i] && isAttached(annotationModel, oldAnnotations.get(i))
-                && isSameProblem(oldAnnotations.get(i), problemInfo)
-            ) {
-                return i;
+        String problemExceptionMessage = null;
+        boolean problemExceptionMessageResolved = false;
+        for (int pass = 0; pass < 2; pass++) {
+            int start;
+            int end;
+            if (pass == 0) {
+                if (preferredIndex < 0 || preferredIndex >= oldAnnotations.size()) {
+                    continue;
+                }
+                start = preferredIndex;
+                end = preferredIndex + 1;
+            } else {
+                start = 0;
+                end = oldAnnotations.size();
+            }
+            for (int i = start; i < end; i++) {
+                if ((pass == 1 && i == preferredIndex) || reused[i]
+                    || !isAttached(annotationModel, oldAnnotations.get(i))
+                ) {
+                    continue;
+                }
+                SQLSemanticErrorAnnotation oldAnnotation = oldAnnotations.get(i);
+                SQLQueryRecognitionProblemInfo old = oldAnnotation.getProblemInfo();
+                if (old == problemInfo) {
+                    return i;
+                }
+                Interval oldInterval = old.getInterval();
+                Interval newInterval = problemInfo.getInterval();
+                if (old.getSeverity() != problemInfo.getSeverity()
+                    || oldInterval.a != newInterval.a
+                    || oldInterval.b != newInterval.b
+                    || !old.getMessage().equals(problemInfo.getMessage())
+                ) {
+                    continue;
+                }
+                if (!problemExceptionMessageResolved) {
+                    problemExceptionMessage = problemInfo.getExceptionMessage();
+                    problemExceptionMessageResolved = true;
+                }
+                if (Objects.equals(oldAnnotation.getUnderlyingErrorMessage(),
+                    problemExceptionMessage == null ? "" : problemExceptionMessage)
+                ) {
+                    return i;
+                }
             }
         }
         return -1;
@@ -276,23 +308,6 @@ public class SQLEditorSemanticMarkersManager {
     ) {
         Position position = annotationModel.getPosition(annotation);
         return position != null && !position.isDeleted && annotation.getMarker().exists();
-    }
-
-    private static boolean isSameProblem(
-        @NotNull SQLSemanticErrorAnnotation annotation,
-        @NotNull SQLQueryRecognitionProblemInfo problemInfo
-    ) {
-        SQLQueryRecognitionProblemInfo old = annotation.getProblemInfo();
-        if (old == problemInfo) {
-            return true;
-        }
-        Interval oldInterval = old.getInterval();
-        Interval newInterval = problemInfo.getInterval();
-        return old.getSeverity() == problemInfo.getSeverity()
-            && oldInterval.a == newInterval.a
-            && oldInterval.b == newInterval.b
-            && old.getMessage().equals(problemInfo.getMessage())
-            && Objects.equals(old.getExceptionMessage(), problemInfo.getExceptionMessage());
     }
 
     private void removeItemMarkers(
