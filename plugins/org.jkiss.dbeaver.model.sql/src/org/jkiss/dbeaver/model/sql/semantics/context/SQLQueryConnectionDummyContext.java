@@ -451,9 +451,17 @@ public class SQLQueryConnectionDummyContext extends SQLQueryConnectionContext {
     private DBSEntity getOrPrepareDummyTable(@NotNull List<String> tableName) {
         int tableNameSize = tableName.size();
         String[] rawTableName = new String[tableNameSize];
-        for (int i = 0; i < tableNameSize; i++) {
-            String s = tableName.get(i);
-            rawTableName[i] = s == null ? null : this.dialect.getUnquotedIdentifier(s);
+        if (tableName instanceof RandomAccess) {
+            for (int i = 0; i < tableNameSize; i++) {
+                String s = tableName.get(i);
+                rawTableName[i] = s == null ? null : this.dialect.getUnquotedIdentifier(s);
+            }
+        } else {
+            // Avoid O(n^2) indexed access on non-RandomAccess lists such as LinkedList
+            int index = 0;
+            for (String s : tableName) {
+                rawTableName[index++] = s == null ? null : this.dialect.getUnquotedIdentifier(s);
+            }
         }
         DummyDbObject container = this.dummyDataSource;
 
