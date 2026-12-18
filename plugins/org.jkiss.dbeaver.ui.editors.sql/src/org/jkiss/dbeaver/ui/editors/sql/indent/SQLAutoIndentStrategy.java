@@ -56,6 +56,10 @@ public class SQLAutoIndentStrategy extends DefaultIndentLineAutoEditStrategy {
 
     private String[] delimiters;
 
+    private IDocument cachedDocument;
+    private SQLHeuristicScanner cachedScanner;
+    private SQLIndenter cachedIndenter;
+
     private enum CommentType {
     	Unknown,
     	Block,
@@ -324,8 +328,18 @@ public class SQLAutoIndentStrategy extends DefaultIndentLineAutoEditStrategy {
             return;
         }
 
-        SQLHeuristicScanner scanner = new SQLHeuristicScanner(document, syntaxManager);
-        SQLIndenter indenter = new SQLIndenter(document, syntaxManager, scanner);
+        SQLHeuristicScanner scanner;
+        SQLIndenter indenter;
+        if (cachedIndenter != null && cachedDocument == document) {
+            scanner = cachedScanner;
+            indenter = cachedIndenter;
+        } else {
+            scanner = new SQLHeuristicScanner(document, syntaxManager);
+            indenter = new SQLIndenter(document, syntaxManager, scanner);
+            cachedDocument = document;
+            cachedScanner = scanner;
+            cachedIndenter = indenter;
+        }
 
         //get previous token
         int previousToken = scanner.previousToken(command.offset - 1, SQLHeuristicScanner.UNBOUND);
