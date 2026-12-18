@@ -173,6 +173,10 @@ public class SQLEditorOutlinePage extends ContentOutlinePage implements IContent
      * Refresh outline
      */
     public void refresh() {
+        // Migrate document context listener immediately even if the outline control was not created yet
+        if (editor.isAdvancedHighlightingEnabled() && SQLEditorUtils.isSQLSyntaxParserEnabled(editor.getEditorInput())) {
+            this.scriptNode.updateDocumentContext();
+        }
         this.refreshJob.schedule(true);
     }
     
@@ -523,9 +527,12 @@ public class SQLEditorOutlinePage extends ContentOutlinePage implements IContent
             }
             if (documentContext != null) {
                 List<SQLScriptItemAtOffset> scriptItems = documentContext.getScriptItems();
-                Map<SQLDocumentScriptItemSyntaxContext, OutlineNode> newElements = new LinkedHashMap<>(scriptItems.size() * 4 / 3 + 1);
+                // Guard against int overflow of the initial capacity expression
+                long expectedElements = (long) scriptItems.size() * 4 / 3 + 1;
+                Map<SQLDocumentScriptItemSyntaxContext, OutlineNode> newElements = new LinkedHashMap<>(
+                    (int) Math.min(expectedElements, Integer.MAX_VALUE));
                 for (SQLScriptItemAtOffset scriptItem : scriptItems) {
-                    if (!newElements.containsKey(scriptItem.item)) {
+                    if (newElements.get(scriptItem.item) == null) {
                         OutlineNode existing = this.elements.get(scriptItem.item);
                         if (existing instanceof OutlineScriptElementNode node && node.getOffset() == scriptItem.offset) {
                             newElements.put(scriptItem.item, node);
