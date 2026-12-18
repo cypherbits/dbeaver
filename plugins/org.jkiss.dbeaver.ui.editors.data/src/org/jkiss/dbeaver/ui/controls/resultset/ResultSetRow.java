@@ -38,7 +38,8 @@ public class ResultSetRow implements DBDValueRow {
     public static final byte STATE_REMOVED = 3;
 
     // Allocated lazily: most rows are never modified, so avoid a HashMap per row
-    private Map<DBDAttributeBinding, Object> changes = Collections.emptyMap();
+    private static final Map<DBDAttributeBinding, Object> NO_CHANGES = Collections.emptyMap();
+    private Map<DBDAttributeBinding, Object> changes = NO_CHANGES;
 
     public static class ColorInfo {
         @Nullable
@@ -120,7 +121,7 @@ public class ResultSetRow implements DBDValueRow {
     }
 
     public void addChange(@NotNull DBDAttributeBinding attr, @Nullable Object oldValue) {
-        if (changes.isEmpty()) {
+        if (changes == NO_CHANGES) {
             changes = new HashMap<>();
         }
         changes.put(attr, oldValue);
@@ -146,7 +147,7 @@ public class ResultSetRow implements DBDValueRow {
     }
 
     public void clearChanges() {
-        changes = Collections.emptyMap();
+        changes = NO_CHANGES;
     }
 
     void release() {
