@@ -35,6 +35,7 @@ public class SearchQuickFilterInfo {
     @NotNull
     private final Predicate<String> predicate;
     private final boolean literalAscii;
+    private final boolean literalRepeatedPrefix;
 
     public SearchQuickFilterInfo(@NotNull String text, boolean caseSensitive, boolean useRegex, boolean wholeWord) {
         this.text = text;
@@ -62,6 +63,9 @@ public class SearchQuickFilterInfo {
         // Plain ASCII literals can be matched without the regex engine. Non-ASCII values
         // still fall back to the pattern to preserve Unicode case-insensitive semantics.
         this.literalAscii = !useRegex && !wholeWord && isAscii(text);
+        // A periodic literal prefix makes String.indexOf(String) rescan long prefixes at
+        // every candidate occurrence, so use the last-character search in that case.
+        this.literalRepeatedPrefix = literalAscii && hasOverlappingPrefix(text);
     }
 
     private static boolean isAscii(@NotNull String value) {
@@ -103,6 +107,43 @@ public class SearchQuickFilterInfo {
         return -1;
     }
 
+    private static boolean hasOverlappingPrefix(@NotNull String text) {
+        // Ignore the last character because it is the one that rejects near-matches.
+        int length = text.length() - 1;
+        if (length < 2) {
+            return false;
+        }
+        char first = text.charAt(0);
+        for (int period = 1; period <= length / 2; period++) {
+            if (text.charAt(period) == first
+                    && text.regionMatches(0, text, period, length - period)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean literalContains(@NotNull String string, @NotNull String text) {
+        int textLength = text.length();
+        if (textLength == 0) {
+            return true;
+        }
+        if (string.length() < textLength) {
+            return false;
+        }
+        // Locate candidates by the last character first: String.indexOf(char) is much faster
+        // than substring scanning on long values with near-matches at the end.
+        char lastChar = text.charAt(textLength - 1);
+        int lastOffset = textLength - 1;
+        for (int index = string.indexOf(lastChar); index >= 0; index = string.indexOf(lastChar, index + 1)) {
+            int start = index - lastOffset;
+            if (start >= 0 && string.startsWith(text, start)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     public boolean isCaseSensitive() {
         return this.caseSensitive;
     }
@@ -133,7 +174,7 @@ public class SearchQuickFilterInfo {
     public boolean stringMatch(@NotNull String string) {
         if (literalAscii) {
             if (caseSensitive) {
-                return string.contains(text);
+                return literalRepeatedPrefix ? literalContains(string, text) : string.contains(text);
             }
             int index = asciiIgnoreCaseIndexOf(string, text);
             if (index != -2) {
