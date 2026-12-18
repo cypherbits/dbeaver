@@ -39,6 +39,8 @@ public class SQLDocumentSyntaxContext {
     private final Set<SQLDocumentSyntaxContextListener> listeners = new HashSet<>();
     @NotNull
     private final OffsetKeyedTreeMap<SQLDocumentScriptItemSyntaxContext> scriptItems = new OffsetKeyedTreeMap<>();
+    @NotNull
+    private final List<Interval> skippedScriptItems = new ArrayList<>();
 
     @Nullable
     private SQLQuerySymbolEntry lastAccessedTokenEntry = null;
@@ -187,12 +189,44 @@ public class SQLDocumentSyntaxContext {
             length
         );
         scriptItem.setHasContextBoundaryAtLength(hasContextBoundaryAtLength);
+        int itemEnd = offset + length;
+        this.skippedScriptItems.removeIf(range -> range.a < itemEnd && range.b >= offset);
         SQLDocumentScriptItemSyntaxContext oldScriptItem = this.scriptItems.put(offset, scriptItem);
         if (oldScriptItem != scriptItem && oldScriptItem != null) {
             this.forEachListener(l -> l.onScriptItemInvalidated(oldScriptItem));
         }
         this.forEachListener(l -> l.onScriptItemIntroduced(scriptItem));
         return scriptItem;
+    }
+
+    /**
+     * Removes an existing script item context at the exact offset and notifies listeners.
+     */
+    public void invalidateScriptItemContext(int offset) {
+        SQLDocumentScriptItemSyntaxContext scriptItem = this.scriptItems.find(offset);
+        if (scriptItem != null && this.scriptItems.removeAt(offset)) {
+            this.resetLastAccessCache();
+            this.forEachListener(l -> l.onScriptItemInvalidated(scriptItem));
+        }
+    }
+
+    /**
+     * Records a statement skipped by semantic analysis so completion does not reuse a preceding model.
+     */
+    public void markSkippedScriptItem(int offset, int length) {
+        if (length <= 0) {
+            return;
+        }
+        this.skippedScriptItems.add(Interval.of(offset, offset + length));
+    }
+
+    public boolean isSkippedScriptItem(int offset) {
+        for (Interval range : this.skippedScriptItems) {
+            if (offset >= range.a && offset <= range.b) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**
@@ -271,11 +305,36 @@ public class SQLDocumentSyntaxContext {
             this.scriptItems.applyOffset(offset, newLength);
         }
         this.resetLastAccessCache();
+        this.remapSkippedScriptItems(offset, oldLength, newLength);
 
         if (affectedRegion == null) {
             affectedRegion = new Region(offset, newLength);
         }
         return affectedRegion;
+    }
+
+    private void remapSkippedScriptItems(int offset, int oldLength, int newLength) {
+        if (this.skippedScriptItems.isEmpty() || oldLength == 0 && newLength == 0) {
+            return;
+        }
+        List<Interval> updated = new ArrayList<>(this.skippedScriptItems.size());
+        int editEnd = offset + oldLength;
+        int delta = newLength - oldLength;
+        for (Interval range : this.skippedScriptItems) {
+            if (oldLength == 0) {
+                if (offset < range.a) {
+                    updated.add(Interval.of(range.a + newLength, range.b + newLength));
+                } else if (offset > range.b) {
+                    updated.add(range);
+                }
+            } else if (range.b < offset) {
+                updated.add(range);
+            } else if (range.a >= editEnd) {
+                updated.add(Interval.of(range.a + delta, range.b + delta));
+            }
+        }
+        this.skippedScriptItems.clear();
+        this.skippedScriptItems.addAll(updated);
     }
 
     /**
@@ -284,6 +343,7 @@ public class SQLDocumentSyntaxContext {
     public void clear() {
         this.forEachListener(SQLDocumentSyntaxContextListener::onAllScriptItemsInvalidated);
         this.scriptItems.clear();
+        this.skippedScriptItems.clear();
         this.resetLastAccessCache();
     }
 

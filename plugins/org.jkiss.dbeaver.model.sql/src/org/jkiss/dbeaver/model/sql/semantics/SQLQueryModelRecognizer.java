@@ -1767,12 +1767,17 @@ public class SQLQueryModelRecognizer {
         return recognizeQuery(recognitionContext, queryText, SQLQueryVariablesSubset.EMPTY);
     }
 
+    public static final int MAX_ANALYZED_STATEMENT_LENGTH = 512 * 1024;
+
     @Nullable
     public static SQLQueryModel recognizeQuery(
         @NotNull SQLQueryRecognitionContext recognitionContext,
         @NotNull String queryText,
         @NotNull SQLQueryVariablesSubset variables
     ) {
+        if (queryText.length() > MAX_ANALYZED_STATEMENT_LENGTH) {
+            return null;
+        }
         SQLQueryModelRecognizer recognizer = new SQLQueryModelRecognizer(recognitionContext);
         return recognizer.recognizeQuery(queryText, variables, false);
     }
@@ -1783,6 +1788,9 @@ public class SQLQueryModelRecognizer {
         @NotNull String queryText,
         @NotNull SQLQueryVariablesSubset variables
     ) {
+        if (queryText.length() > MAX_ANALYZED_STATEMENT_LENGTH) {
+            return null;
+        }
         SQLQueryModelRecognizer recognizer = new SQLQueryModelRecognizer(recognitionContext);
         return recognizer.recognizeQuery(queryText, variables, true);
     }

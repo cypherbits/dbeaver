@@ -435,6 +435,11 @@ public class SQLBackgroundParsingJob {
                         }
                     }
                     if (futureToAwait == null) {
+                        if (this.context.isSkippedScriptItem(requestOffset)
+                            || this.context.isSkippedScriptItem(requestOffset - 1)
+                        ) {
+                            return SQLQueryCompletionContext.prepareOffquery(0, requestOffset);
+                        }
                         SQLScriptItemAtOffset scriptItem = this.context.findScriptItem(requestOffset - 1);
                         if (scriptItem != null && !scriptItem.item.isDirty()) {
                             DBCExecutionContext executionContext = this.editor.getExecutionContext();
@@ -861,6 +866,10 @@ public class SQLBackgroundParsingJob {
                             element.getText(),
                             this.editor instanceof SQLEditor e ? e.getGlobalScriptContext() : null
                         );
+                    } else if (element.getOriginalText().length() > SQLQueryModelRecognizer.MAX_ANALYZED_STATEMENT_LENGTH) {
+                        queryModel = null;
+                        this.context.invalidateScriptItemContext(element.getOffset());
+                        this.context.markSkippedScriptItem(element.getOffset(), element.getLength());
                     } else {
                         SQLQueryVariablesSubset varsSubset = variablesTracker == null
                             ? SQLQueryVariablesSubset.EMPTY

@@ -99,18 +99,20 @@ public class LspSQLCompletionContextParser {
             );
             if (model != null) {
                 variablesTracker.acceptAnalysisResult(item, model);
+                syntaxContext.registerScriptItemContext(
+                    item.getOriginalText(),
+                    model,
+                    item.getOffset(),
+                    item.getLength(),
+                    true
+                );
+            } else {
+                syntaxContext.markSkippedScriptItem(item.getOffset(), item.getLength());
             }
-            syntaxContext.registerScriptItemContext(
-                item.getOriginalText(),
-                model,
-                item.getOffset(),
-                item.getLength(),
-                true
-            );
         }
 
         SQLScriptItemAtOffset scriptItem = syntaxContext.findScriptItem(position);
-        if (scriptItem != null) {
+        if (scriptItem != null && !syntaxContext.isSkippedScriptItem(position)) {
             scriptItem.item.setHasContextBoundaryAtLength(false);
             return SQLQueryCompletionContext.prepareCompletionContext(
                 scriptItem,
