@@ -173,7 +173,6 @@ public class SQLEditorOutlinePage extends ContentOutlinePage implements IContent
      * Refresh outline
      */
     public void refresh() {
-        this.scriptNode.updateChildren();
         this.refreshJob.schedule(true);
     }
     
@@ -506,28 +505,42 @@ public class SQLEditorOutlinePage extends ContentOutlinePage implements IContent
             return new Region(0, 0);
         }
 
+        private void updateDocumentContext() {
+            if (this.documentContext == null || editor.getSyntaxContext() != this.documentContext) {
+                if (this.documentContext != null) {
+                    this.documentContext.removeListener(this.syntaxContextListener);
+                }
+                this.documentContext = editor.getSyntaxContext();
+                if (this.documentContext != null) {
+                    this.documentContext.addListener(this.syntaxContextListener);
+                }
+            }
+        }
+
         private void updateElements() {
+            if (editor.isAdvancedHighlightingEnabled() && SQLEditorUtils.isSQLSyntaxParserEnabled(editor.getEditorInput())) {
+                this.updateDocumentContext();
+            }
             if (documentContext != null) {
-                this.elements = documentContext.getScriptItems().stream()
-                    .collect(Collectors.toMap(
-                        e -> e.item,
-                        e -> new OutlineScriptElementNode(this, e.offset, e.item),
-                        (a, b) -> a, LinkedHashMap::new)
-                    );
+                List<SQLScriptItemAtOffset> scriptItems = documentContext.getScriptItems();
+                Map<SQLDocumentScriptItemSyntaxContext, OutlineNode> newElements = new LinkedHashMap<>(scriptItems.size() * 4 / 3 + 1);
+                for (SQLScriptItemAtOffset scriptItem : scriptItems) {
+                    if (!newElements.containsKey(scriptItem.item)) {
+                        OutlineNode existing = this.elements.get(scriptItem.item);
+                        if (existing instanceof OutlineScriptElementNode node && node.getOffset() == scriptItem.offset) {
+                            newElements.put(scriptItem.item, node);
+                        } else {
+                            newElements.put(scriptItem.item, new OutlineScriptElementNode(this, scriptItem.offset, scriptItem.item));
+                        }
+                    }
+                }
+                this.elements = newElements;
             }
         }
 
         private void updateChildren() {
             if (editor.isAdvancedHighlightingEnabled() && SQLEditorUtils.isSQLSyntaxParserEnabled(editor.getEditorInput())) {
-                if (this.documentContext == null || editor.getSyntaxContext() != this.documentContext) {
-                    if (this.documentContext != null) {
-                        this.documentContext.removeListener(this.syntaxContextListener);
-                    }
-                    this.documentContext = editor.getSyntaxContext();
-                    if (this.documentContext != null) {
-                        this.documentContext.addListener(this.syntaxContextListener);
-                    }
-                }
+                this.updateDocumentContext();
                 if (this.elements.isEmpty()) {
                     this.children = List.of(this.noElementsNode);
                 } else {
