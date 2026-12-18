@@ -71,6 +71,43 @@ public class SQLCompletionAnalyzer implements DBRRunnableParametrized<DBRProgres
     private static final String TABLE_TO_ATTRIBUTE_PATTERN = "%s%s%s";
     public static final int MAX_ATTRIBUTE_VALUE_PROPOSALS = 50;
     public static final int MAX_STRUCT_PROPOSALS = 100;
+    private static final class CachedStatementKeywords {
+        final Set<String> set;
+        final List<String> sorted;
+
+        CachedStatementKeywords(@NotNull Collection<String> keywords) {
+            Set<String> keywordSet = new HashSet<>(keywords);
+            List<String> sortedList = new ArrayList<>(keywordSet);
+            sortedList.sort(String.CASE_INSENSITIVE_ORDER);
+            this.set = keywordSet;
+            this.sorted = List.copyOf(sortedList);
+        }
+    }
+
+    private static final Map<SQLDialect, CachedStatementKeywords> STATEMENT_KEYWORDS_CACHE = new WeakHashMap<>();
+    private static final ClassValue<Boolean> CACHEABLE_STATEMENT_KEYWORDS = new ClassValue<>() {
+        @Override
+        protected Boolean computeValue(Class<?> type) {
+            try {
+                return type.getMethod("getCompletionStatementKeywords").getDeclaringClass() == SQLDialect.class;
+            } catch (Exception e) {
+                return false;
+            }
+        }
+    };
+
+    @NotNull
+    private static CachedStatementKeywords getStatementKeywords(@NotNull SQLDialect dialect) {
+        synchronized (STATEMENT_KEYWORDS_CACHE) {
+            CachedStatementKeywords cached = STATEMENT_KEYWORDS_CACHE.get(dialect);
+            if (cached == null) {
+                cached = new CachedStatementKeywords(dialect.getCompletionStatementKeywords());
+                STATEMENT_KEYWORDS_CACHE.put(dialect, cached);
+            }
+            return cached;
+        }
+    }
+
     private final SQLCompletionRequest request;
     private final TableReferencesAnalyzer tableRefsAnalyzer;
     private DBRProgressMonitor monitor;
@@ -377,10 +414,18 @@ public class SQLCompletionAnalyzer implements DBRRunnableParametrized<DBRProgres
 
             SQLDialect sqlDialect = request.getContext().getDataSource().getSQLDialect();
             if (CommonUtils.isEmpty(prevKeyWord)) {
-                allowedKeywords = new HashSet<>(sqlDialect.getCompletionStatementKeywords());
-                if (CommonUtils.isEmpty(request.getWordPart())) {
-                    matchedKeywords = new ArrayList<>(allowedKeywords);
-                    matchedKeywords.sort(String.CASE_INSENSITIVE_ORDER);
+                if (CACHEABLE_STATEMENT_KEYWORDS.get(sqlDialect.getClass())) {
+                    CachedStatementKeywords statementKeywords = getStatementKeywords(sqlDialect);
+                    allowedKeywords = statementKeywords.set;
+                    if (CommonUtils.isEmpty(request.getWordPart())) {
+                        matchedKeywords = statementKeywords.sorted;
+                    }
+                } else {
+                    allowedKeywords = new HashSet<>(sqlDialect.getCompletionStatementKeywords());
+                    if (CommonUtils.isEmpty(request.getWordPart())) {
+                        matchedKeywords = new ArrayList<>(allowedKeywords);
+                        matchedKeywords.sort(String.CASE_INSENSITIVE_ORDER);
+                    }
                 }
             } else if (ArrayUtils.contains(sqlDialect.getQueryKeywords(), prevKeyWord.toUpperCase(Locale.ENGLISH))) {
                 // SELECT ..
