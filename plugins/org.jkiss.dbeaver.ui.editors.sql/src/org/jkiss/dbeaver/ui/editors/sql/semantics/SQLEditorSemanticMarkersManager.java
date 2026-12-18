@@ -33,10 +33,13 @@ import org.jkiss.dbeaver.ui.AbstractUIJob;
 import org.jkiss.dbeaver.ui.editors.sql.SQLEditorBase;
 import org.jkiss.dbeaver.utils.GeneralUtils;
 
+import java.util.ArrayList;
 import java.util.Deque;
 import java.util.HashMap;
 import java.util.LinkedList;
+import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 
 public class SQLEditorSemanticMarkersManager {
 
@@ -113,71 +116,212 @@ public class SQLEditorSemanticMarkersManager {
         }
 
         Map.Entry<SQLDocumentScriptItemSyntaxContext, Boolean>[] entries;
+        boolean clearAll;
         synchronized (syncRoot) {
-            if (this.resetAnnotations) {
-                try {
-                    resource.deleteMarkers(SQLSemanticErrorAnnotation.MARKER_TYPE, false, IResource.DEPTH_ONE);
-                } catch (CoreException e) {
-                    log.debug("Error deleting problem markers: " + e.getMessage());
-                }
+            clearAll = this.resetAnnotations;
+            if (clearAll) {
                 this.resetAnnotations = false;
             }
             entries = this.queuedOperations.entrySet().toArray(new Map.Entry[0]);
             this.queuedOperations.clear();
         }
 
+        if (clearAll) {
+            this.clearAllMarkers(resource, annotationModel);
+        }
+
         for (Map.Entry<SQLDocumentScriptItemSyntaxContext, Boolean> entry : entries) {
             SQLDocumentScriptItemSyntaxContext scriptItem = entry.getKey();
             if (entry.getValue() && scriptItem.getProblems() != null) {
-                Map<Integer, SQLSemanticErrorAnnotation> severestAnnotationsByLine = new HashMap<>();
-                Deque<SQLSemanticErrorAnnotation> itemAnnotations = this.annotations.computeIfAbsent(scriptItem, c -> new LinkedList<>());
-                int scriptItemPosition = scriptItem.getInitialPosition();
-                for (SQLQueryRecognitionProblemInfo problemInfo : scriptItem.getProblems()) {
-                    try {
-                        Interval problemInterval = problemInfo.getInterval();
-                        int problemOffset = scriptItemPosition + problemInterval.a;
-                        int problemLine = this.editor.getDocument().getLineOfOffset(problemOffset);
-                        // We associate position objects with annotations, but don't introduce this information into the markers, because
-                        // otherwise eclipse breaks annotation location, margin marker's per-line icon rendering and aggregation.
-                        final IMarker marker = resource.createMarker(SQLSemanticErrorAnnotation.MARKER_TYPE, Map.of(
-                                IMarker.SEVERITY, problemInfo.getSeverity().markerSeverity,
-                                IMarker.MESSAGE, problemInfo.getMessage(),
-                                IMarker.TRANSIENT, true
-                        ));
-                        SQLSemanticErrorAnnotation annotation = new SQLSemanticErrorAnnotation(marker, problemInfo);
-                        marker.setAttribute(SQLSemanticErrorAnnotation.MARKER_ATTRIBUTE_NAME, annotation);
-                        Position position = new Position(problemOffset, problemInterval.length());
-                        annotationModel.addAnnotation(annotation, position);
-                        itemAnnotations.addLast(annotation);
-                        severestAnnotationsByLine.compute(problemLine, (k, v) -> (v == null ||
-                            annotation.getProblemMarkerSeverity() > v.getProblemMarkerSeverity()
-                        ) ? annotation : v);
-                    } catch (CoreException|BadLocationException e) {
-                        log.debug("Error creating problem marker", e);
-                    }
-                }
-                for (SQLSemanticErrorAnnotation annotation: severestAnnotationsByLine.values()) {
-                    annotation.setMarginMarkerVisible(true);
-                }
+                this.updateItemMarkers(resource, annotationModel, scriptItem);
             } else {
-                Deque<SQLSemanticErrorAnnotation> itemAnnotations = this.annotations.remove(scriptItem);
-                if (itemAnnotations != null) {
-                    for (SQLSemanticErrorAnnotation annotation : itemAnnotations) {
+                this.removeItemMarkers(annotationModel, scriptItem);
+            }
+        }
+    }
+
+    private void clearAllMarkers(@NotNull IResource resource, @NotNull IAnnotationModel annotationModel) {
+        boolean markersDeleted = false;
+        try {
+            resource.deleteMarkers(SQLSemanticErrorAnnotation.MARKER_TYPE, false, IResource.DEPTH_ONE);
+            markersDeleted = true;
+        } catch (CoreException e) {
+            log.debug("Error deleting problem markers: " + e.getMessage());
+        }
+        if (!this.annotations.isEmpty()) {
+            for (Deque<SQLSemanticErrorAnnotation> itemAnnotations : this.annotations.values()) {
+                for (SQLSemanticErrorAnnotation annotation : itemAnnotations) {
+                    if (!markersDeleted) {
                         IMarker marker = annotation.getMarker();
                         try {
                             marker.setAttribute(SQLSemanticErrorAnnotation.MARKER_ATTRIBUTE_NAME, null);
                         } catch (CoreException e) {
                             log.debug("Error dissociating problem marker", e);
                         }
-                        annotationModel.removeAnnotation(annotation);
+                    }
+                    annotationModel.removeAnnotation(annotation);
+                    if (!markersDeleted) {
                         try {
-                            marker.delete();
+                            annotation.getMarker().delete();
                         } catch (CoreException e) {
                             log.debug("Error deleting problem marker", e);
                         }
                     }
                 }
             }
+            this.annotations.clear();
+        }
+    }
+
+    private void updateItemMarkers(
+        @NotNull IResource resource,
+        @NotNull IAnnotationModel annotationModel,
+        @NotNull SQLDocumentScriptItemSyntaxContext scriptItem
+    ) {
+        Deque<SQLSemanticErrorAnnotation> existing = this.annotations.get(scriptItem);
+        List<SQLSemanticErrorAnnotation> oldAnnotations = existing == null ? List.of() : new ArrayList<>(existing);
+        boolean[] reused = new boolean[oldAnnotations.size()];
+        LinkedList<SQLSemanticErrorAnnotation> itemAnnotations = new LinkedList<>();
+        Map<Integer, SQLSemanticErrorAnnotation> severestAnnotationsByLine = new HashMap<>();
+        int scriptItemPosition = scriptItem.getInitialPosition();
+        int problemIndex = 0;
+        for (SQLQueryRecognitionProblemInfo problemInfo : scriptItem.getProblems()) {
+            int reuseIndex = findReusableAnnotation(annotationModel, oldAnnotations, reused, problemIndex, problemInfo);
+            problemIndex++;
+            int problemOffset = scriptItemPosition + problemInfo.getInterval().a;
+            int problemLine;
+            try {
+                problemLine = this.editor.getDocument().getLineOfOffset(problemOffset);
+            } catch (BadLocationException e) {
+                log.debug("Error creating problem marker", e);
+                continue;
+            }
+            if (reuseIndex >= 0) {
+                SQLSemanticErrorAnnotation annotation = oldAnnotations.get(reuseIndex);
+                reused[reuseIndex] = true;
+                itemAnnotations.addLast(annotation);
+                severestAnnotationsByLine.compute(problemLine, (k, v) -> (v == null ||
+                    annotation.getProblemMarkerSeverity() > v.getProblemMarkerSeverity()
+                ) ? annotation : v);
+            } else {
+                IMarker marker = null;
+                try {
+                    // We associate position objects with annotations, but don't introduce this information into the markers, because
+                    // otherwise eclipse breaks annotation location, margin marker's per-line icon rendering and aggregation.
+                    marker = resource.createMarker(SQLSemanticErrorAnnotation.MARKER_TYPE, Map.of(
+                            IMarker.SEVERITY, problemInfo.getSeverity().markerSeverity,
+                            IMarker.MESSAGE, problemInfo.getMessage(),
+                            IMarker.TRANSIENT, true
+                    ));
+                    SQLSemanticErrorAnnotation annotation = new SQLSemanticErrorAnnotation(marker, problemInfo);
+                    marker.setAttribute(SQLSemanticErrorAnnotation.MARKER_ATTRIBUTE_NAME, annotation);
+                    Position position = new Position(problemOffset, problemInfo.getInterval().length());
+                    annotationModel.addAnnotation(annotation, position);
+                    itemAnnotations.addLast(annotation);
+                    severestAnnotationsByLine.compute(problemLine, (k, v) -> (v == null ||
+                        annotation.getProblemMarkerSeverity() > v.getProblemMarkerSeverity()
+                    ) ? annotation : v);
+                } catch (CoreException e) {
+                    if (marker != null) {
+                        try {
+                            marker.delete();
+                        } catch (CoreException ex) {
+                            log.debug("Error deleting orphan problem marker", ex);
+                        }
+                    }
+                    log.debug("Error creating problem marker", e);
+                }
+            }
+        }
+        for (int i = 0; i < oldAnnotations.size(); i++) {
+            if (!reused[i]) {
+                this.removeAnnotation(annotationModel, oldAnnotations.get(i));
+            }
+        }
+        for (SQLSemanticErrorAnnotation annotation : itemAnnotations) {
+            annotation.setMarginMarkerVisible(false);
+        }
+        for (SQLSemanticErrorAnnotation annotation : severestAnnotationsByLine.values()) {
+            annotation.setMarginMarkerVisible(true);
+        }
+        this.annotations.put(scriptItem, itemAnnotations);
+    }
+
+    private static int findReusableAnnotation(
+        @NotNull IAnnotationModel annotationModel,
+        @NotNull List<SQLSemanticErrorAnnotation> oldAnnotations,
+        @NotNull boolean[] reused,
+        int preferredIndex,
+        @NotNull SQLQueryRecognitionProblemInfo problemInfo
+    ) {
+        if (preferredIndex < oldAnnotations.size() && !reused[preferredIndex]
+            && isAttached(annotationModel, oldAnnotations.get(preferredIndex))
+            && isSameProblem(oldAnnotations.get(preferredIndex), problemInfo)
+        ) {
+            return preferredIndex;
+        }
+        for (int i = 0; i < oldAnnotations.size(); i++) {
+            if (!reused[i] && isAttached(annotationModel, oldAnnotations.get(i))
+                && isSameProblem(oldAnnotations.get(i), problemInfo)
+            ) {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    private static boolean isAttached(
+        @NotNull IAnnotationModel annotationModel,
+        @NotNull SQLSemanticErrorAnnotation annotation
+    ) {
+        Position position = annotationModel.getPosition(annotation);
+        return position != null && !position.isDeleted && annotation.getMarker().exists();
+    }
+
+    private static boolean isSameProblem(
+        @NotNull SQLSemanticErrorAnnotation annotation,
+        @NotNull SQLQueryRecognitionProblemInfo problemInfo
+    ) {
+        SQLQueryRecognitionProblemInfo old = annotation.getProblemInfo();
+        if (old == problemInfo) {
+            return true;
+        }
+        Interval oldInterval = old.getInterval();
+        Interval newInterval = problemInfo.getInterval();
+        return old.getSeverity() == problemInfo.getSeverity()
+            && oldInterval.a == newInterval.a
+            && oldInterval.b == newInterval.b
+            && old.getMessage().equals(problemInfo.getMessage())
+            && Objects.equals(old.getExceptionMessage(), problemInfo.getExceptionMessage());
+    }
+
+    private void removeItemMarkers(
+        @NotNull IAnnotationModel annotationModel,
+        @NotNull SQLDocumentScriptItemSyntaxContext scriptItem
+    ) {
+        Deque<SQLSemanticErrorAnnotation> itemAnnotations = this.annotations.remove(scriptItem);
+        if (itemAnnotations != null) {
+            for (SQLSemanticErrorAnnotation annotation : itemAnnotations) {
+                this.removeAnnotation(annotationModel, annotation);
+            }
+        }
+    }
+
+    private void removeAnnotation(
+        @NotNull IAnnotationModel annotationModel,
+        @NotNull SQLSemanticErrorAnnotation annotation
+    ) {
+        IMarker marker = annotation.getMarker();
+        try {
+            marker.setAttribute(SQLSemanticErrorAnnotation.MARKER_ATTRIBUTE_NAME, null);
+        } catch (CoreException e) {
+            log.debug("Error dissociating problem marker", e);
+        }
+        annotationModel.removeAnnotation(annotation);
+        try {
+            marker.delete();
+        } catch (CoreException e) {
+            log.debug("Error deleting problem marker", e);
         }
     }
 
@@ -190,25 +334,25 @@ public class SQLEditorSemanticMarkersManager {
                 if (currentContext != null) {
                     this.cleanup();
                     clearScheduled = true;
+                } else {
+                    queuedOperations.clear();
+                    resetAnnotations = true;
                 }
                 if (actualContext != null) {
                     this.setup();
                 }
+            } else if (actualContext == null) {
+                queuedOperations.clear();
+                resetAnnotations = true;
             }
-            {
-                if (!clearScheduled) {
-                    queuedOperations.clear();
-                    resetAnnotations = true;
+            SQLDocumentSyntaxContext context = this.syntaxContext;
+            if (context != null) {
+                for (SQLScriptItemAtOffset itemAtOffset : context.getScriptItems()) {
+                    queuedOperations.put(itemAtOffset.item, true);
                 }
-                SQLDocumentSyntaxContext context = this.syntaxContext;
-                if (context != null) {
-                    for (SQLScriptItemAtOffset itemAtOffset : context.getScriptItems()) {
-                        queuedOperations.put(itemAtOffset.item, true);
-                    }
-                }
-                if (!clearScheduled) {
-                    scheduleRefreshJob();
-                }
+            }
+            if (!clearScheduled) {
+                scheduleRefreshJob();
             }
         }
     }
