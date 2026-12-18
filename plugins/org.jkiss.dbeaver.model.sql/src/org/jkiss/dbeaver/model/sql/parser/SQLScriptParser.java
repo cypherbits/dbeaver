@@ -915,12 +915,16 @@ public class SQLScriptParser {
 
     @Nullable
     public static List<SQLQueryParameter> parseParametersAndVariables(@NotNull SQLParserContext context, int queryOffset, int queryLength) {
-        return parseParametersAndVariables(
+        SQLQueryParameterParser parser = DBUtils.getAdapter(SQLQueryParameterParser.class, context.getDataSource());
+        if (parser != null) {
+            return parser.parseParametersAndVariables(context, queryOffset, queryLength);
+        }
+        return new DefaultSQLQueryParameterParser(
             context,
             queryOffset,
             queryLength,
             context.getPreferenceStore().getBoolean(ModelPreferences.SQL_PARAMETERS_IN_EMBEDDED_CODE_ENABLED)
-        );
+        ).parseParametersAndVariables();
     }
 
     @Nullable
@@ -1002,10 +1006,31 @@ public class SQLScriptParser {
 
         if (parseParameters) {
             // Parse parameters
-            boolean embeddedCode = parserContext.getPreferenceStore().getBoolean(ModelPreferences.SQL_PARAMETERS_IN_EMBEDDED_CODE_ENABLED);
+            SQLQueryParameterParser customParser = null;
+            boolean customParserChecked = false;
+            boolean embeddedCode = false;
+            boolean embeddedCodeLoaded = false;
             for (SQLScriptElement element : queryList) {
                 if (element instanceof SQLQuery query) {
-                    query.setParameters(parseParametersAndVariables(parserContext, query.getOffset(), query.getLength(), embeddedCode));
+                    if (!customParserChecked) {
+                        customParser = DBUtils.getAdapter(SQLQueryParameterParser.class, parserContext.getDataSource());
+                        customParserChecked = true;
+                    }
+                    if (customParser != null) {
+                        query.setParameters(customParser.parseParametersAndVariables(
+                            parserContext, query.getOffset(), query.getLength()
+                        ));
+                    } else {
+                        if (!embeddedCodeLoaded) {
+                            embeddedCode = parserContext.getPreferenceStore().getBoolean(
+                                ModelPreferences.SQL_PARAMETERS_IN_EMBEDDED_CODE_ENABLED
+                            );
+                            embeddedCodeLoaded = true;
+                        }
+                        query.setParameters(new DefaultSQLQueryParameterParser(
+                            parserContext, query.getOffset(), query.getLength(), embeddedCode
+                        ).parseParametersAndVariables());
+                    }
                 }
             }
         }
@@ -1100,7 +1125,8 @@ public class SQLScriptParser {
         private final SQLScriptReaderDocument document;
         private final SQLParserContext splitting;
         private final SQLParserContext parameters;
-        private final boolean embeddedCode;
+        private boolean embeddedCode;
+        private boolean embeddedCodeLoaded;
         @Nullable
         private final ScriptElementContinuationDetector continuationDetector;
         @Nullable
@@ -1119,7 +1145,6 @@ public class SQLScriptParser {
             this.document = document;
             this.splitting = splitting;
             this.parameters = parameters;
-            this.embeddedCode = parameters.getPreferenceStore().getBoolean(ModelPreferences.SQL_PARAMETERS_IN_EMBEDDED_CODE_ENABLED);
             this.continuationDetector = splitting.getSyntaxManager().getStatementDelimiterMode().useSmart
                 ? new ScriptElementContinuationDetector(splitting)
                 : null;
@@ -1171,7 +1196,28 @@ public class SQLScriptParser {
                 }
             }
             if (element instanceof SQLQuery query) {
-                query.setParameters(parseParametersAndVariables(this.parameters, query.getOffset(), query.getLength(), this.embeddedCode));
+                if (this.embeddedCodeLoaded) {
+                    query.setParameters(parseParametersAndVariables(
+                        this.parameters, query.getOffset(), query.getLength(), this.embeddedCode
+                    ));
+                } else {
+                    SQLQueryParameterParser customParser = DBUtils.getAdapter(
+                        SQLQueryParameterParser.class, this.parameters.getDataSource()
+                    );
+                    if (customParser != null) {
+                        query.setParameters(customParser.parseParametersAndVariables(
+                            this.parameters, query.getOffset(), query.getLength()
+                        ));
+                    } else {
+                        this.embeddedCode = this.parameters.getPreferenceStore().getBoolean(
+                            ModelPreferences.SQL_PARAMETERS_IN_EMBEDDED_CODE_ENABLED
+                        );
+                        this.embeddedCodeLoaded = true;
+                        query.setParameters(new DefaultSQLQueryParameterParser(
+                            this.parameters, query.getOffset(), query.getLength(), this.embeddedCode
+                        ).parseParametersAndVariables());
+                    }
+                }
             }
             this.document.discardBefore(this.candidate == null ? this.offset : this.candidate.getOffset());
             this.next = element;

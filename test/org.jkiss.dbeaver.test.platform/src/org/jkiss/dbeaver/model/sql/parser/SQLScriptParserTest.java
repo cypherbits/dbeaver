@@ -39,6 +39,7 @@ import org.jkiss.dbeaver.model.sql.SQLDialect;
 import org.jkiss.dbeaver.model.sql.SQLDialectMetadataRegistry;
 import org.jkiss.dbeaver.model.sql.SQLModelPreferences;
 import org.jkiss.dbeaver.model.sql.SQLQuery;
+import org.jkiss.dbeaver.model.sql.SQLQueryParameter;
 import org.jkiss.dbeaver.model.sql.SQLScriptElement;
 import org.jkiss.dbeaver.model.sql.SQLScriptVariableScope;
 import org.jkiss.dbeaver.model.sql.SQLSyntaxManager;
@@ -209,6 +210,140 @@ public class SQLScriptParserTest extends DBeaverUnitTest {
             Assertions.assertEquals("select 1", elements.next().getText());
             Assertions.assertThrows(UncheckedIOException.class, elements::hasNext);
         }
+    }
+
+    @Test
+    void parseParametersUsesCustomParserWithoutReadingEmbeddedPreference() {
+        SQLQueryParameterParser customParser = Mockito.mock(SQLQueryParameterParser.class);
+        Mockito.when(customParser.parseParametersAndVariables(Mockito.any(), Mockito.anyInt(), Mockito.anyInt()))
+            .thenReturn(List.of());
+        Mockito.when(dataSource.getAdapter(SQLQueryParameterParser.class)).thenReturn(customParser);
+        Mockito.when(dataSource.getSQLDialect()).thenReturn(BasicSQLDialect.INSTANCE);
+        DBPPreferenceStore preferences = countingPlatformPreferenceStore();
+        String query = "SELECT :id";
+        SQLParserContext context = createParserContext(BasicSQLDialect.INSTANCE, query, preferences);
+        Mockito.clearInvocations(preferences);
+
+        List<SQLQueryParameter> parameters = SQLScriptParser.parseParametersAndVariables(context, 0, query.length());
+
+        Assertions.assertNotNull(parameters);
+        Assertions.assertTrue(parameters.isEmpty());
+        Mockito.verify(customParser).parseParametersAndVariables(context, 0, query.length());
+        Mockito.verify(preferences, Mockito.never())
+            .getBoolean(ModelPreferences.SQL_PARAMETERS_IN_EMBEDDED_CODE_ENABLED);
+    }
+
+    @Test
+    void scriptExtractionUsesCustomParserWithoutReadingEmbeddedPreference() {
+        SQLQueryParameterParser customParser = Mockito.mock(SQLQueryParameterParser.class);
+        Mockito.when(customParser.parseParametersAndVariables(Mockito.any(), Mockito.anyInt(), Mockito.anyInt()))
+            .thenReturn(List.of());
+        Mockito.when(dataSource.getAdapter(SQLQueryParameterParser.class)).thenReturn(customParser);
+        Mockito.when(dataSource.getSQLDialect()).thenReturn(BasicSQLDialect.INSTANCE);
+        DBPPreferenceStore preferences = countingPlatformPreferenceStore();
+        String script = "SELECT :first;\nSELECT :second;";
+        SQLParserContext context = createParserContext(BasicSQLDialect.INSTANCE, script, preferences);
+        Mockito.clearInvocations(preferences);
+
+        List<SQLScriptElement> elements = SQLScriptParser.extractScriptQueries(
+            context, 0, script.length(), true, false, true, false
+        );
+
+        Assertions.assertEquals(2, elements.size());
+        Mockito.verify(customParser, Mockito.times(2))
+            .parseParametersAndVariables(Mockito.eq(context), Mockito.anyInt(), Mockito.anyInt());
+        Mockito.verify(preferences, Mockito.never())
+            .getBoolean(ModelPreferences.SQL_PARAMETERS_IN_EMBEDDED_CODE_ENABLED);
+    }
+
+    @Test
+    void scriptWithoutQueriesDoesNotReadEmbeddedPreference() {
+        Mockito.when(dataSource.getSQLDialect()).thenReturn(BasicSQLDialect.INSTANCE);
+        DBPPreferenceStore preferences = countingPlatformPreferenceStore();
+        Mockito.doReturn(true).when(preferences).getBoolean(ModelPreferences.SQL_PARAMETERS_ENABLED);
+        Mockito.clearInvocations(preferences);
+
+        Assertions.assertTrue(SQLScriptParser.parseScript(dataSource, "-- only a comment\n").isEmpty());
+        Assertions.assertTrue(SQLScriptParser.parseScript(dataSource, ";;\n").isEmpty());
+
+        Mockito.verify(preferences, Mockito.never())
+            .getBoolean(ModelPreferences.SQL_PARAMETERS_IN_EMBEDDED_CODE_ENABLED);
+    }
+
+    @Test
+    void scriptWithQueriesReadsEmbeddedPreferenceOnce() {
+        Mockito.when(dataSource.getSQLDialect()).thenReturn(BasicSQLDialect.INSTANCE);
+        DBPPreferenceStore preferences = countingPlatformPreferenceStore();
+        Mockito.doReturn(true).when(preferences).getBoolean(ModelPreferences.SQL_PARAMETERS_ENABLED);
+        Mockito.doReturn(true).when(preferences).getBoolean(ModelPreferences.SQL_PARAMETERS_IN_EMBEDDED_CODE_ENABLED);
+        Mockito.clearInvocations(preferences);
+        String script = "CREATE TABLE t (id INT DEFAULT :value);\nSELECT :id;\nSELECT ?";
+
+        List<SQLScriptElement> elements = SQLScriptParser.parseScript(dataSource, script);
+
+        Assertions.assertEquals(3, elements.size());
+        List<SQLQueryParameter> ddlParameters = ((SQLQuery) elements.get(0)).getParameters();
+        Assertions.assertNotNull(ddlParameters);
+        Assertions.assertEquals(1, ddlParameters.size());
+        Mockito.verify(preferences, Mockito.times(1))
+            .getBoolean(ModelPreferences.SQL_PARAMETERS_IN_EMBEDDED_CODE_ENABLED);
+    }
+
+    @Test
+    void lazyScriptWithoutQueriesDoesNotReadEmbeddedPreference() {
+        Mockito.when(dataSource.getSQLDialect()).thenReturn(BasicSQLDialect.INSTANCE);
+        DBPPreferenceStore preferences = countingPlatformPreferenceStore();
+        Mockito.doReturn(true).when(preferences).getBoolean(ModelPreferences.SQL_PARAMETERS_ENABLED);
+        Mockito.doReturn(false).when(preferences).getBoolean(ModelPreferences.SQL_PARAMETERS_IN_EMBEDDED_CODE_ENABLED);
+        Mockito.clearInvocations(preferences);
+
+        for (String script : List.of("", "-- only a comment\n")) {
+            try (var reader = new StringReader(script);
+                 var elements = SQLScriptParser.parseScriptLazily(dataSource, reader)) {
+                while (elements.hasNext()) {
+                    elements.next();
+                }
+            }
+        }
+
+        Mockito.verify(preferences, Mockito.never())
+            .getBoolean(ModelPreferences.SQL_PARAMETERS_IN_EMBEDDED_CODE_ENABLED);
+    }
+
+    @Test
+    void lazyScriptReadsEmbeddedPreferenceOnFirstQueryOnly() {
+        Mockito.when(dataSource.getSQLDialect()).thenReturn(BasicSQLDialect.INSTANCE);
+        DBPPreferenceStore preferences = countingPlatformPreferenceStore();
+        Mockito.doReturn(true).when(preferences).getBoolean(ModelPreferences.SQL_PARAMETERS_ENABLED);
+        Mockito.doReturn(false).when(preferences).getBoolean(ModelPreferences.SQL_PARAMETERS_IN_EMBEDDED_CODE_ENABLED);
+        Mockito.clearInvocations(preferences);
+        String script = "CREATE TABLE first (id INT DEFAULT :value);\nCREATE TABLE second (id INT DEFAULT :other);";
+
+        try (var reader = new StringReader(script);
+             var elements = SQLScriptParser.parseScriptLazily(dataSource, reader)) {
+            Mockito.verify(preferences, Mockito.never())
+                .getBoolean(ModelPreferences.SQL_PARAMETERS_IN_EMBEDDED_CODE_ENABLED);
+            SQLQuery first = (SQLQuery) elements.next();
+            Assertions.assertNull(first.getParameters());
+            Mockito.verify(preferences, Mockito.times(1))
+                .getBoolean(ModelPreferences.SQL_PARAMETERS_IN_EMBEDDED_CODE_ENABLED);
+
+            Mockito.doReturn(true).when(preferences).getBoolean(ModelPreferences.SQL_PARAMETERS_IN_EMBEDDED_CODE_ENABLED);
+            Mockito.clearInvocations(preferences);
+            SQLQuery second = (SQLQuery) elements.next();
+            Assertions.assertNull(second.getParameters());
+            Mockito.verify(preferences, Mockito.never())
+                .getBoolean(ModelPreferences.SQL_PARAMETERS_IN_EMBEDDED_CODE_ENABLED);
+        }
+    }
+
+    @NotNull
+    private DBPPreferenceStore countingPlatformPreferenceStore() {
+        DBPPreferenceStore preferences = Mockito.mock(
+            DBPPreferenceStore.class, AdditionalAnswers.delegatesTo(dataSourceContainer.getPreferenceStore())
+        );
+        Mockito.when(dataSourceContainer.getPreferenceStore()).thenReturn(preferences);
+        return preferences;
     }
 
     private void assertLazyScriptMatchesEager(@NotNull String script) {
