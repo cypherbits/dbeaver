@@ -62,6 +62,7 @@ public class SQLScriptParser {
     static protected final Log log = Log.getLog(SQLScriptParser.class);
 
     private static final String CLI_ARG_DEBUG_DISABLE_SKIP_TOKEN_EVALUATION = "dbeaver.debug.sql.disable-skip-token-evaluation";
+    private static final int MAX_NEWLINE_SCAN_LENGTH = 4096;
 
     private static boolean isPredicateEvaluationEnabled() {
         String property = System.getProperty(CLI_ARG_DEBUG_DISABLE_SKIP_TOKEN_EVALUATION); // Turn off processor settings save.
@@ -569,6 +570,10 @@ public class SQLScriptParser {
         // Keep IDocument.get(offset, length) bounds checks without materializing a substring.
         if (offset < 0 || length < 0 || offset > document.getLength() - length) {
             throw new BadLocationException();
+        }
+        if (length > MAX_NEWLINE_SCAN_LENGTH) {
+            // For long tokens the bulk copy + String.contains is faster than per-character getChar calls.
+            return document.get(offset, length).contains("\n");
         }
         for (int i = offset; i < offset + length; i++) {
             if (document.getChar(i) == '\n') {

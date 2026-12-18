@@ -1471,6 +1471,43 @@ public class SQLScriptParserTest extends DBeaverUnitTest {
         assertNoBatchSeparators(extractElementsWithBatchSeparators(script, true, true));
     }
 
+    @Test
+    public void parseLineFeedDelimiterWithLongWhitespaceTokens() throws DBException {
+        SQLDialect dialect = setDialect(POSTGRESQL_DIALECT_NAME);
+        DBPPreferenceStore preferences = Mockito.mock(
+            DBPPreferenceStore.class, AdditionalAnswers.delegatesTo(dataSourceContainer.getPreferenceStore())
+        );
+        Mockito.doReturn("\n").when(preferences).getString(ModelPreferences.SCRIPT_STATEMENT_DELIMITER);
+        Mockito.doReturn("ONLY_SEPARATOR").when(preferences).getString(ModelPreferences.SCRIPT_STATEMENT_DELIMITER_BLANK);
+        Mockito.when(dataSourceContainer.getPreferenceStore()).thenReturn(preferences);
+
+        String longSpaces = " ".repeat(200_000);
+        String script = "select 'a'  from t" + longSpaces + "\n" +
+            "select 'b'" + " ".repeat(10) + "\n" +
+            "select 'c'" + longSpaces + "\n" +
+            "select 'd'" + longSpaces + "from u";
+        SQLParserContext context = createParserContext(dialect, script, preferences);
+        context.setPreferenceStore(preferences);
+        List<SQLScriptElement> elements = SQLScriptParser.extractScriptQueries(
+            context,
+            0,
+            script.length(),
+            true,
+            false,
+            false
+        );
+
+        Assertions.assertEquals(
+            List.of(
+                "select 'a'  from t",
+                "select 'b'",
+                "select 'c'",
+                "select 'd'" + longSpaces + "from u"
+            ),
+            elements.stream().map(SQLScriptElement::getText).toList()
+        );
+    }
+
     @NotNull
     private List<SQLQuery> extractWithBatchSeparators(@NotNull String script) throws DBException {
         return extractElementsWithBatchSeparators(script, false, false).stream()
