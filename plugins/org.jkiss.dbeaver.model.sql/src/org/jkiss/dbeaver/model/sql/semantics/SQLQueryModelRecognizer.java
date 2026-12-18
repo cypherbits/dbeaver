@@ -69,7 +69,7 @@ public class SQLQueryModelRecognizer {
 
     private static final Log log = Log.getLog(SQLQueryModelRecognizer.class);
 
-    private final Set<SQLQuerySymbolEntry> symbolEntries = new HashSet<>();
+    private final List<SQLQuerySymbolEntry> symbolEntries = new ArrayList<>();
     private final TreeMap<Integer, SQLQueryLexicalScopeItem> lexicalItems = new TreeMap<>();
     
     private final SQLQueryRecognitionContext recognitionContext;

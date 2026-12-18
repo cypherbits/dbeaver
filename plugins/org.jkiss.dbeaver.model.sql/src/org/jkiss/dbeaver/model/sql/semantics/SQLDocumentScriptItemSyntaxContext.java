@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2010-2024 DBeaver Corp and others
+ * Copyright (C) 2010-2026 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -19,9 +19,9 @@ package org.jkiss.dbeaver.model.sql.semantics;
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.Log;
-import org.jkiss.dbeaver.model.sql.semantics.OffsetKeyedTreeMap.NodesIterator;
 import org.jkiss.dbeaver.model.sql.semantics.model.SQLQueryModel;
 
+import java.util.Arrays;
 import java.util.List;
 
 public class SQLDocumentScriptItemSyntaxContext {
@@ -29,7 +29,11 @@ public class SQLDocumentScriptItemSyntaxContext {
     @NotNull
     private final Object lock = new Object();
     @NotNull
-    private final OffsetKeyedTreeMap<SQLQuerySymbolEntry> entries = new OffsetKeyedTreeMap<>();
+    private int[] offsets = new int[16];
+    @NotNull
+    private SQLQuerySymbolEntry[] tokens = new SQLQuerySymbolEntry[16];
+    private int size = 0;
+    private boolean sorted = true;
     @NotNull
     private final String originalText;
     @NotNull
@@ -84,7 +88,7 @@ public class SQLDocumentScriptItemSyntaxContext {
             return this.isDirty;
         }
     }
-    
+
     public void setProblems(@Nullable List<SQLQueryRecognitionProblemInfo> problems) {
         this.problems = problems;
     }
@@ -94,27 +98,89 @@ public class SQLDocumentScriptItemSyntaxContext {
         return problems;
     }
 
+    private void ensureSorted() {
+        if (this.sorted) {
+            return;
+        }
+        // Pack offset in the high 32 bits and insertion index in the low 32 bits so that
+        // equal offsets keep the last registered token (matching map put/overwrite order).
+        long[] keys = new long[this.size];
+        for (int i = 0; i < this.size; i++) {
+            keys[i] = (((long) this.offsets[i]) << 32) | (i & 0xffffffffL);
+        }
+        Arrays.sort(keys);
+        int[] newOffsets = new int[this.size];
+        SQLQuerySymbolEntry[] newTokens = new SQLQuerySymbolEntry[this.size];
+        int w = 0;
+        for (int i = 0; i < this.size; ) {
+            long offset = keys[i] >>> 32;
+            int j = i;
+            while (j + 1 < this.size && (keys[j + 1] >>> 32) == offset) {
+                j++;
+            }
+            int src = (int) keys[j];
+            newOffsets[w] = this.offsets[src];
+            newTokens[w] = this.tokens[src];
+            w++;
+            i = j + 1;
+        }
+        this.offsets = newOffsets;
+        this.tokens = newTokens;
+        this.size = w;
+        this.sorted = true;
+    }
+
+    private int lowerBound(int offset) {
+        int lo = 0, hi = this.size;
+        while (lo < hi) {
+            int mid = (lo + hi) >>> 1;
+            if (this.offsets[mid] < offset) {
+                lo = mid + 1;
+            } else {
+                hi = mid;
+            }
+        }
+        return lo;
+    }
+
     @Nullable
     public SQLTokenEntryAtOffset findToken(int offset) {
         synchronized (this.lock) {
-            NodesIterator<SQLQuerySymbolEntry> it = entries.nodesIteratorAt(offset);
-            SQLQuerySymbolEntry entry = it.getCurrValue();
-            int entryOffset = it.getCurrOffset();
-            if (entry == null && it.prev()) {
-                entry = it.getCurrValue();
-                entryOffset = it.getCurrOffset();
+            this.ensureSorted();
+            int lo = 0, hi = this.size - 1, idx = -1;
+            while (lo <= hi) {
+                int mid = (lo + hi) >>> 1;
+                if (this.offsets[mid] <= offset) {
+                    idx = mid;
+                    lo = mid + 1;
+                } else {
+                    hi = mid - 1;
+                }
             }
-            if (entry != null && entryOffset <= offset && entryOffset + entry.getInterval().length() > offset) {
-                return new SQLTokenEntryAtOffset(entryOffset, entry);
-            } else {
-                return null;
+            if (idx >= 0) {
+                SQLQuerySymbolEntry entry = this.tokens[idx];
+                int entryOffset = this.offsets[idx];
+                if (entry != null && entryOffset <= offset && entryOffset + entry.getInterval().length() > offset) {
+                    return new SQLTokenEntryAtOffset(entryOffset, entry);
+                }
             }
+            return null;
         }
     }
 
     public void registerToken(int offset, @NotNull SQLQuerySymbolEntry token) {
         synchronized (this.lock) {
-            entries.put(offset, token);
+            if (this.size == this.offsets.length) {
+                int newCapacity = this.offsets.length * 2;
+                this.offsets = Arrays.copyOf(this.offsets, newCapacity);
+                this.tokens = Arrays.copyOf(this.tokens, newCapacity);
+            }
+            if (this.sorted && this.size > 0 && offset < this.offsets[this.size - 1]) {
+                this.sorted = false;
+            }
+            this.offsets[this.size] = offset;
+            this.tokens[this.size] = token;
+            this.size++;
             this.isDirty = true;
         }
     }
@@ -124,17 +190,25 @@ public class SQLDocumentScriptItemSyntaxContext {
             if (oldLength > 0) {
                 // TODO remove the affected fragment and apply offset for the rest
                 throw new UnsupportedOperationException();
-            } else { // simple insertion
-                this.entries.applyOffset(offset, newLength);
             }
-            this.length += newLength - oldLength;
+            if (newLength < 0) {
+                throw new UnsupportedOperationException("Negative delta not supported at the moment");
+            }
+            this.ensureSorted();
+            int idx = this.lowerBound(offset);
+            for (int i = idx; i < this.size; i++) {
+                this.offsets[i] += newLength;
+            }
+            this.length += newLength;
             this.isDirty = true;
         }
     }
 
     public void clear() {
         synchronized (this.lock) {
-            this.entries.clear();
+            Arrays.fill(this.tokens, 0, this.size, null);
+            this.size = 0;
+            this.sorted = true;
         }
     }
 

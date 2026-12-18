@@ -35,7 +35,7 @@ import java.util.Set;
  */
 public class SQLQueryModel extends SQLQueryNodeModel {
     @NotNull
-    private final Set<SQLQuerySymbolEntry> symbolEntries;
+    private final Collection<SQLQuerySymbolEntry> symbolEntries;
     @Nullable
     private final SQLQueryModelContent queryContent;
     @NotNull
@@ -45,6 +45,15 @@ public class SQLQueryModel extends SQLQueryNodeModel {
         @NotNull STMTreeNode syntaxNode,
         @Nullable SQLQueryModelContent queryContent,
         @NotNull Set<SQLQuerySymbolEntry> symbolEntries,
+        @NotNull List<SQLQueryLexicalScopeItem> lexicalItems
+    ) {
+        this(syntaxNode, queryContent, (Collection<SQLQuerySymbolEntry>) symbolEntries, lexicalItems);
+    }
+
+    public SQLQueryModel(
+        @NotNull STMTreeNode syntaxNode,
+        @Nullable SQLQueryModelContent queryContent,
+        @NotNull Collection<SQLQuerySymbolEntry> symbolEntries,
         @NotNull List<SQLQueryLexicalScopeItem> lexicalItems
     ) {
         super(syntaxNode.getRealInterval(), syntaxNode, queryContent);
