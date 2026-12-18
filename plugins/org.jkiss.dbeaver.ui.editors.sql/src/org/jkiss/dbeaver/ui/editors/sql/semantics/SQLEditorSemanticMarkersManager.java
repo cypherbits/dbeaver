@@ -99,6 +99,7 @@ public class SQLEditorSemanticMarkersManager {
     @NotNull
     private final Map<SQLDocumentScriptItemSyntaxContext, Deque<SQLSemanticErrorAnnotation>> annotations = new HashMap<>();
     private volatile boolean resetAnnotations = false;
+    private boolean initialSyncPending = true;
 
     public SQLEditorSemanticMarkersManager(@NotNull SQLEditorBase editor) {
         this.editor = editor;
@@ -185,6 +186,20 @@ public class SQLEditorSemanticMarkersManager {
         SQLDocumentSyntaxContext actualContext = this.editor.getSyntaxContext();
         synchronized (this.syncRoot) {
             SQLDocumentSyntaxContext currentContext = this.syntaxContext;
+            if (actualContext == currentContext) {
+                if (actualContext == null) {
+                    queuedOperations.clear();
+                    resetAnnotations = true;
+                    scheduleRefreshJob();
+                    return;
+                }
+                if (!initialSyncPending) {
+                    // Same context: script item changes are already queued by syntax context listener callbacks
+                    // (onScriptItemIntroduced/onScriptItemInvalidated). Re-enqueueing all items here is redundant
+                    // and forces a global marker reset/recreation for unchanged items.
+                    return;
+                }
+            }
             boolean clearScheduled = false;
             if (actualContext != currentContext) {
                 if (currentContext != null) {
@@ -195,20 +210,19 @@ public class SQLEditorSemanticMarkersManager {
                     this.setup();
                 }
             }
-            {
-                if (!clearScheduled) {
-                    queuedOperations.clear();
-                    resetAnnotations = true;
+            initialSyncPending = false;
+            if (!clearScheduled) {
+                queuedOperations.clear();
+                resetAnnotations = true;
+            }
+            SQLDocumentSyntaxContext context = this.syntaxContext;
+            if (context != null) {
+                for (SQLScriptItemAtOffset itemAtOffset : context.getScriptItems()) {
+                    queuedOperations.put(itemAtOffset.item, true);
                 }
-                SQLDocumentSyntaxContext context = this.syntaxContext;
-                if (context != null) {
-                    for (SQLScriptItemAtOffset itemAtOffset : context.getScriptItems()) {
-                        queuedOperations.put(itemAtOffset.item, true);
-                    }
-                }
-                if (!clearScheduled) {
-                    scheduleRefreshJob();
-                }
+            }
+            if (!clearScheduled) {
+                scheduleRefreshJob();
             }
         }
     }
@@ -230,6 +244,7 @@ public class SQLEditorSemanticMarkersManager {
         if (context != null) {
             this.syntaxContext = context;
             context.addListener(this.syntaxContextListener);
+            this.initialSyncPending = true;
             this.scheduleRefreshJob();
         }
         TextViewer textViewer = this.editor.getTextViewer();
