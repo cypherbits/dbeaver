@@ -132,7 +132,8 @@ public class SQLQuery implements SQLScriptElement {
     private List<SQLSelectItem> selectItems;
     private String queryTitle;
     private String extraErrorMessage;
-    private final List<String> allSelectEntitiesNames = new ArrayList<>();
+    @Nullable
+    private List<String> allSelectEntitiesNames;
 
     public SQLQuery(@Nullable DBPDataSource dataSource, @NotNull String text) {
         this(dataSource, text, 0, text.length());
@@ -596,9 +597,10 @@ public class SQLQuery implements SQLScriptElement {
      * @param plainSelect plain Select class
      */
     private void createTargetName(@NotNull PlainSelect plainSelect, @NotNull Table fromItem) {
+        List<String> targetNames = ensureAllSelectEntitiesNames();
         String fromItemName = fromItem.getName();
         if (CommonUtils.isNotEmpty(fromItemName)) {
-            allSelectEntitiesNames.add(fromItemName);
+            targetNames.add(fromItemName);
         }
         List<Join> joins = plainSelect.getJoins();
         for (Join join : joins) {
@@ -606,15 +608,23 @@ public class SQLQuery implements SQLScriptElement {
             if (rightItem instanceof Table) {
                 String name = ((Table) rightItem).getName();
                 if (CommonUtils.isNotEmpty(name)) {
-                    allSelectEntitiesNames.add(name);
+                    targetNames.add(name);
                 }
             }
         }
     }
 
     @NotNull
+    private List<String> ensureAllSelectEntitiesNames() {
+        if (this.allSelectEntitiesNames == null) {
+            this.allSelectEntitiesNames = new ArrayList<>();
+        }
+        return this.allSelectEntitiesNames;
+    }
+
+    @NotNull
     public List<String> getAllSelectEntitiesNames() {
-        return allSelectEntitiesNames;
+        return ensureAllSelectEntitiesNames();
     }
 
     /**
@@ -917,7 +927,9 @@ public class SQLQuery implements SQLScriptElement {
         singleTableMeta = null;
         rawSingleTableMetadata = null;
         selectItems = null;
-        allSelectEntitiesNames.clear();
+        if (allSelectEntitiesNames != null) {
+            allSelectEntitiesNames.clear();
+        }
     }
 
     private static class SingleTableMeta implements DBCEntityMetaData {
