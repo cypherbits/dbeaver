@@ -51,8 +51,9 @@ public class SQLQueryRecognitionContext {
     @NotNull
     private final SQLDialect dialect;
 
-    @NotNull
-    private final Deque<SQLQueryRecognitionProblemInfo> problems = new ArrayDeque<>();
+    // Allocated lazily on the first problem; sized for the per-query limit to avoid repeated growth
+    @Nullable
+    private Deque<SQLQueryRecognitionProblemInfo> problems;
 
     private boolean errorsAsWarnings = false;
 
@@ -110,7 +111,7 @@ public class SQLQueryRecognitionContext {
 
     @NotNull
     public List<SQLQueryRecognitionProblemInfo> getProblems() {
-        return new ArrayList<>(this.problems);
+        return this.problems == null ? new ArrayList<>() : new ArrayList<>(this.problems);
     }
 
 
@@ -136,8 +137,12 @@ public class SQLQueryRecognitionContext {
     }
 
     private void registerProblem(SQLQueryRecognitionProblemInfo problemInfo) {
-        if (this.problems.size() < SQLQueryRecognitionProblemInfo.PER_QUERY_LIMIT) {
-            this.problems.addLast(problemInfo);
+        Deque<SQLQueryRecognitionProblemInfo> problems = this.problems;
+        if (problems == null) {
+            problems = this.problems = new ArrayDeque<>(SQLQueryRecognitionProblemInfo.PER_QUERY_LIMIT);
+        }
+        if (problems.size() < SQLQueryRecognitionProblemInfo.PER_QUERY_LIMIT) {
+            problems.addLast(problemInfo);
         }
     }
 
@@ -166,6 +171,8 @@ public class SQLQueryRecognitionContext {
     }
 
     public void reset() {
-        this.problems.clear();
+        if (this.problems != null) {
+            this.problems.clear();
+        }
     }
 }
