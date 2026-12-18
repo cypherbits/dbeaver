@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2010-2025 DBeaver Corp and others
+ * Copyright (C) 2010-2026 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -316,16 +316,44 @@ public class SQLCompletionProposalBase extends CompletionProposalBase {
         if (quotes == null) {
             return false;
         }
-        if (DBUtils.isQuotedIdentifier(dataSource, string)) {
-            return true;
+        // Fast path for the common unquoted case: the default dialect check can only return true
+        // if the string starts with one of the opening quote strings.
+        final int stringLength = string.length();
+        boolean startsWithQuote = false;
+        for (String[] pair : quotes) {
+            final String open = pair[0];
+            if (!string.startsWith(open)) {
+                continue;
+            }
+            startsWithQuote = true;
+            final String close = pair[1];
+            if (stringLength >= open.length() + close.length() && string.endsWith(close)) {
+                return true;
+            }
+        }
+        if (!startsWithQuote) {
+            return false;
         }
         for (String[] pair : quotes) {
             if (!string.startsWith(pair[0])) {
                 continue;
             }
             final int last = string.lastIndexOf(pair[1]);
-            if (last > 0 && DBUtils.isQuotedIdentifier(dataSource, string.substring(0, last + 1))) {
-                return true;
+            if (last > 0) {
+                final int prefixLength = last + 1;
+                if (prefixLength > stringLength) {
+                    // Preserve original behavior for malformed quote pairs with an empty closing quote
+                    string.substring(0, prefixLength);
+                }
+                for (String[] checkPair : quotes) {
+                    final String open = checkPair[0];
+                    final String close = checkPair[1];
+                    if (prefixLength >= open.length() + close.length()
+                        && string.startsWith(open)
+                        && string.startsWith(close, prefixLength - close.length())) {
+                        return true;
+                    }
+                }
             }
         }
         return false;
