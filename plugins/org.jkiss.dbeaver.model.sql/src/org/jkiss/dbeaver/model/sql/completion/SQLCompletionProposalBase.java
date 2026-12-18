@@ -57,7 +57,7 @@ public class SQLCompletionProposalBase extends CompletionProposalBase {
      * The replacement string.
      */
     protected String replacementString;
-    protected String replacementFull;
+    protected volatile String replacementFull;
     // Tail
     protected String replacementAfter;
 
@@ -93,9 +93,15 @@ public class SQLCompletionProposalBase extends CompletionProposalBase {
         DBPNamedObject object,
         Map<String, Object> params
     ) {
-        this(request, displayString, replacementString, cursorPosition, image, proposalType, description, object, params, false);
+        this(request, displayString, replacementString, cursorPosition, image, proposalType, description, object, params, null);
     }
 
+    /**
+     * @param lazyReplacementFullClass exact runtime class allowed to defer {@link #replacementFull}
+     *        computation until first access, or null to compute eagerly. Subclasses of that class
+     *        always compute eagerly because they may read the protected field directly, including
+     *        from an overridden {@link #setPosition} invoked during construction.
+     */
     protected SQLCompletionProposalBase(
         SQLCompletionRequest request,
         String displayString,
@@ -106,14 +112,14 @@ public class SQLCompletionProposalBase extends CompletionProposalBase {
         String description,
         DBPNamedObject object,
         Map<String, Object> params,
-        boolean lazyReplacementFull
+        @Nullable Class<?> lazyReplacementFullClass
     ) {
         this.request = request;
         this.proposalDataSource = request.getContext().getDataSource();
 
         this.displayString = displayString;
         this.replacementString = replacementString;
-        if (!lazyReplacementFull) {
+        if (lazyReplacementFullClass == null || getClass() != lazyReplacementFullClass) {
             this.replacementFull = computeReplacementFull(this.proposalDataSource, replacementString);
         }
         this.cursorPosition = cursorPosition;

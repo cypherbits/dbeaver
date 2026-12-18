@@ -74,7 +74,8 @@ public class SQLCompletionProposal extends SQLCompletionProposalBase implements 
         DBPNamedObject object,
         Map<String, Object> params)
     {
-        super(request, displayString, replacementString, cursorPosition, image, proposalType, description, object, params, true);
+        super(request, displayString, replacementString, cursorPosition, image, proposalType, description, object, params,
+            SQLCompletionProposal.class);
         this.structSeparator = request.getContext().getSyntaxManager().getStructSeparator();
         Object paramAlias = params.get(SQLCompletionProposalBase.PARAM_NO_SPACE);
         if (paramAlias != null && ((boolean) paramAlias)) {
