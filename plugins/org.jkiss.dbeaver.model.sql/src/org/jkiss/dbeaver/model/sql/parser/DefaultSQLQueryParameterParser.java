@@ -73,7 +73,8 @@ public class DefaultSQLQueryParameterParser {
         if (!parametersEnabled && !variablesEnabled) {
             return null;
         }
-        int candidateFlags = scanParameterCandidates(document, syntaxManager, anonymousMark, parametersEnabled);
+        int candidateFlags = scanParameterCandidates(
+            document, syntaxManager, anonymousMark, parametersEnabled, variablesEnabled);
         if (candidateFlags == 0) {
             return null;
         }
@@ -157,7 +158,8 @@ public class DefaultSQLQueryParameterParser {
         @NotNull IDocument document,
         @NotNull SQLSyntaxManager syntaxManager,
         char anonymousMark,
-        boolean parametersEnabled
+        boolean parametersEnabled,
+        boolean variablesEnabled
     ) {
         if (queryOffset < 0 || queryLength <= 0 || queryOffset > document.getLength() - queryLength) {
             return CANDIDATE_MARKER | CANDIDATE_VARIABLE;
@@ -165,11 +167,18 @@ public class DefaultSQLQueryParameterParser {
         int flags = 0;
         int rangeEnd = queryOffset + queryLength;
         String[] namedPrefixes = syntaxManager.getNamedParameterPrefixes();
+        int requiredFlags = (parametersEnabled ? CANDIDATE_MARKER : 0)
+            | (variablesEnabled ? CANDIDATE_VARIABLE : 0);
         try {
             for (int i = queryOffset; i < rangeEnd; i++) {
                 char c = document.getChar(i);
                 if (c == '$' || c == '{') {
-                    flags |= parametersEnabled ? CANDIDATE_MARKER | CANDIDATE_VARIABLE : CANDIDATE_VARIABLE;
+                    if (parametersEnabled) {
+                        flags |= CANDIDATE_MARKER;
+                    }
+                    if (variablesEnabled) {
+                        flags |= CANDIDATE_VARIABLE;
+                    }
                 } else if (parametersEnabled) {
                     if (c == anonymousMark) {
                         flags |= CANDIDATE_MARKER;
@@ -182,11 +191,7 @@ public class DefaultSQLQueryParameterParser {
                         }
                     }
                 }
-                if (parametersEnabled) {
-                    if ((flags & (CANDIDATE_MARKER | CANDIDATE_VARIABLE)) == (CANDIDATE_MARKER | CANDIDATE_VARIABLE)) {
-                        break;
-                    }
-                } else if (flags != 0) {
+                if ((flags & requiredFlags) == requiredFlags) {
                     break;
                 }
             }
