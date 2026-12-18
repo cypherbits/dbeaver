@@ -30,6 +30,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 
+import java.util.ArrayList;
 import java.util.List;
 
 import static org.jkiss.dbeaver.model.sql.analyzer.builder.Builder.Consumer.empty;
@@ -125,6 +126,40 @@ public class SQLCompletionAnalyzerTest extends DBeaverUnitTest {
             .findFirst().orElseThrow().getProposalType());
         Assertions.assertEquals("NATIVE", request.request("NAT|").get(0).getReplacementString());
         Assertions.assertFalse(SQLUtils.isExecKeyword(dialect, "NATIVE"));
+    }
+
+    @Test
+    public void testDynamicCompletionStatementKeywordsOverrideNotCached() throws DBException {
+        List<String> keywords = new ArrayList<>(List.of("SELECT", "NATIVE"));
+        GenericSQLDialect dialect = new GenericSQLDialect() {
+            {
+                addSQLKeyword("NATIVE");
+                addSQLKeyword("LATER");
+            }
+
+            @Override
+            public List<String> getCompletionStatementKeywords() {
+                return keywords;
+            }
+        };
+        RequestResult request = RequestBuilder.empty().dialect(dialect).prepare();
+
+        List<String> first = request.request("|").stream()
+            .map(SQLCompletionProposalBase::getReplacementString)
+            .toList();
+        Assertions.assertTrue(first.contains("SELECT"));
+        Assertions.assertTrue(first.contains("NATIVE"));
+        Assertions.assertFalse(first.contains("LATER"));
+
+        keywords.remove("NATIVE");
+        keywords.add("LATER");
+
+        List<String> second = request.request("|").stream()
+            .map(SQLCompletionProposalBase::getReplacementString)
+            .toList();
+        Assertions.assertTrue(second.contains("SELECT"));
+        Assertions.assertFalse(second.contains("NATIVE"));
+        Assertions.assertTrue(second.contains("LATER"));
     }
 
     @Test

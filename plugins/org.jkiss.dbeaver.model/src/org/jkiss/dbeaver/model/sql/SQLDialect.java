@@ -119,6 +119,14 @@ public interface SQLDialect {
     /**
      * Keywords that can start a statement in the SQL editor completion.
      * Unlike execute keywords, these do not affect statement parsing or parameter binding.
+     * <p>
+     * Completion analyzers may cache the returned keywords per dialect instance.
+     * Implementations must therefore return stable keywords for the lifetime of the
+     * dialect instance. When the default implementation is inherited, the result is
+     * assumed to derive stable keywords from {@link #getQueryKeywords()},
+     * {@link #getDMLKeywords()}, {@link #getDDLKeywords()} and {@link #getExecuteKeywords()}.
+     * Dialects whose statement-starting keywords can change at runtime must override
+     * this method directly.
      */
     @NotNull
     default Collection<String> getCompletionStatementKeywords() {
