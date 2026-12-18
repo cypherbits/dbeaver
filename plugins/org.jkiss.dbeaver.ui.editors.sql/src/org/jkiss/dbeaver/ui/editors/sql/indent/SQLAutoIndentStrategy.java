@@ -32,6 +32,8 @@ import org.jkiss.dbeaver.ui.editors.sql.SQLPreferenceConstants;
 import org.jkiss.dbeaver.ui.editors.sql.internal.SQLEditorMessages;
 import org.jkiss.dbeaver.utils.GeneralUtils;
 
+import java.lang.ref.WeakReference;
+
 public class SQLAutoIndentStrategy extends DefaultIndentLineAutoEditStrategy {
 
     private static final Log log = Log.getLog(SQLAutoIndentStrategy.class);
@@ -56,9 +58,19 @@ public class SQLAutoIndentStrategy extends DefaultIndentLineAutoEditStrategy {
 
     private String[] delimiters;
 
-    private IDocument cachedDocument;
-    private SQLHeuristicScanner cachedScanner;
-    private SQLIndenter cachedIndenter;
+    private WeakReference<CachedIndentState> cachedState;
+
+    private static final class CachedIndentState {
+        private final IDocument document;
+        private final SQLHeuristicScanner scanner;
+        private final SQLIndenter indenter;
+
+        private CachedIndentState(IDocument document, SQLHeuristicScanner scanner, SQLIndenter indenter) {
+            this.document = document;
+            this.scanner = scanner;
+            this.indenter = indenter;
+        }
+    }
 
     private enum CommentType {
     	Unknown,
@@ -330,15 +342,14 @@ public class SQLAutoIndentStrategy extends DefaultIndentLineAutoEditStrategy {
 
         SQLHeuristicScanner scanner;
         SQLIndenter indenter;
-        if (cachedIndenter != null && cachedDocument == document) {
-            scanner = cachedScanner;
-            indenter = cachedIndenter;
+        CachedIndentState cached = cachedState != null ? cachedState.get() : null;
+        if (cached != null && cached.document == document) {
+            scanner = cached.scanner;
+            indenter = cached.indenter;
         } else {
             scanner = new SQLHeuristicScanner(document, syntaxManager);
             indenter = new SQLIndenter(document, syntaxManager, scanner);
-            cachedDocument = document;
-            cachedScanner = scanner;
-            cachedIndenter = indenter;
+            cachedState = new WeakReference<>(new CachedIndentState(document, scanner, indenter));
         }
 
         //get previous token
