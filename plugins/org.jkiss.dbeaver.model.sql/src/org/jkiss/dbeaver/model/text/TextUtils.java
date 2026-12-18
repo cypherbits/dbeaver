@@ -84,6 +84,17 @@ public class TextUtils {
         // as it does not accept a locale.
         final String termLowerCase = term.toString().toLowerCase(locale);
         final String queryLowerCase = query.toString().toLowerCase(locale);
+        return fuzzyScoreLowerCase(termLowerCase, queryLowerCase);
+    }
+
+    /**
+     * Same scoring as {@link #fuzzyScore(CharSequence, CharSequence, Locale)}, for terms whose arguments
+     * were already lower-cased with the same locale by the caller.
+     */
+    public static int fuzzyScoreLowerCase(String termLowerCase, String queryLowerCase) {
+        if (termLowerCase == null || queryLowerCase == null) {
+            throw new IllegalArgumentException("Strings must not be null");
+        }
 
         // the resulting score
         int score = 0;

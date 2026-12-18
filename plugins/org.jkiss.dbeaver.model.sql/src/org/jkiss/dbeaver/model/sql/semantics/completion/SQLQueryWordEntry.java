@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2010-2025 DBeaver Corp and others
+ * Copyright (C) 2010-2026 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -30,11 +30,23 @@ public class SQLQueryWordEntry {
     }
 
     public int matches(SQLQueryWordEntry filterKeyOrNull, boolean searchInside) {
-        return matches(this.filterString, filterKeyOrNull, searchInside);
+        if (filterKeyOrNull == null) {
+            return Integer.MAX_VALUE;
+        }
+        if (searchInside) {
+            return TextUtils.fuzzyScoreLowerCase(this.filterString, filterKeyOrNull.filterString);
+        }
+        return this.filterString.startsWith(filterKeyOrNull.filterString) ? Integer.MAX_VALUE : 0;
     }
 
     public int matches(String filterKeyStringOrNull, boolean searchInside) {
-        return matches(this.filterString, filterKeyStringOrNull, searchInside);
+        if (filterKeyStringOrNull == null) {
+            return Integer.MAX_VALUE;
+        }
+        if (searchInside) {
+            return TextUtils.fuzzyScoreLowerCase(this.filterString, filterKeyStringOrNull.toLowerCase());
+        }
+        return this.filterString.startsWith(filterKeyStringOrNull) ? Integer.MAX_VALUE : 0;
     }
 
     public static int matches(String string, SQLQueryWordEntry filterKeyOrNull, boolean searchInside) {

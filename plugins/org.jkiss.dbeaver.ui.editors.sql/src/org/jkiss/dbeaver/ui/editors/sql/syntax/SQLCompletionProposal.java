@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2010-2025 DBeaver Corp and others
+ * Copyright (C) 2010-2026 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -226,10 +226,11 @@ public class SQLCompletionProposal extends SQLCompletionProposalBase implements 
                     (this.replacementLast != null && this.replacementLast.startsWith(wordLower));
             } else {
                 // For objects use fuzzy matching
-                int score = TextUtils.fuzzyScore(replacementFull, wordLower);
+                int score = TextUtils.fuzzyScoreLowerCase(replacementFull, wordLower);
                 matched = (score > 0 &&
-                    (CommonUtils.isEmpty(event.getText()) || TextUtils.fuzzyScore(replacementFull, event.getText()) > 0)) ||
-                    (this.replacementLast != null && TextUtils.fuzzyScore(this.replacementLast, wordLower) > 0);
+                    (CommonUtils.isEmpty(event.getText()) ||
+                        TextUtils.fuzzyScoreLowerCase(replacementFull, event.getText().toLowerCase(Locale.getDefault())) > 0)) ||
+                    (this.replacementLast != null && TextUtils.fuzzyScoreLowerCase(this.replacementLast, wordLower) > 0);
                 if (matched) {
                     setProposalScore(score);
                 }

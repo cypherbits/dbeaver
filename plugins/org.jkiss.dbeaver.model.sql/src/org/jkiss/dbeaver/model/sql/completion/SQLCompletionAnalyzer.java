@@ -429,7 +429,21 @@ public class SQLCompletionAnalyzer implements DBRRunnableParametrized<DBRProgres
                 matchedKeywords = syntaxManager.getDialect().getMatchedKeywords(request.getWordPart());
                 if (!request.isSimpleMode()) {
                     // Sort using fuzzy match
-                    matchedKeywords.sort(Comparator.comparingInt(o -> TextUtils.fuzzyScore(o, request.getWordPart())));
+                    Locale locale = Locale.getDefault();
+                    String wordPartLower = request.getWordPart().toLowerCase(locale);
+                    record ScoredKeyword(String keyword, int score) {}
+                    List<ScoredKeyword> scoredKeywords = new ArrayList<>(matchedKeywords.size());
+                    for (String keyword : matchedKeywords) {
+                        scoredKeywords.add(new ScoredKeyword(
+                            keyword,
+                            TextUtils.fuzzyScoreLowerCase(keyword.toLowerCase(locale), wordPartLower)));
+                    }
+                    scoredKeywords.sort(Comparator.comparingInt(ScoredKeyword::score));
+                    List<String> sortedKeywords = new ArrayList<>(scoredKeywords.size());
+                    for (ScoredKeyword scored : scoredKeywords) {
+                        sortedKeywords.add(scored.keyword());
+                    }
+                    matchedKeywords = sortedKeywords;
                 }
             }
             for (String keyWord : matchedKeywords) {
@@ -1075,6 +1089,8 @@ public class SQLCompletionAnalyzer implements DBRRunnableParametrized<DBRProgres
                 }
             }
             StringBuilder combinedMatch = new StringBuilder();
+            Locale locale = Locale.getDefault();
+            String startPartLower = CommonUtils.isEmpty(startPart) ? null : startPart.toLowerCase(locale);
             for (DBSObject child : children) {
                 if (DBUtils.isHiddenObject(child)) {
                     // Skip hidden
@@ -1098,7 +1114,8 @@ public class SQLCompletionAnalyzer implements DBRRunnableParametrized<DBRProgres
                         }
                     } else {
                         // Use fuzzy search for contains
-                        int score = CommonUtils.isEmpty(startPart) ? 1 : TextUtils.fuzzyScore(child.getName(), startPart);
+                        int score = CommonUtils.isEmpty(startPart) ? 1 :
+                            TextUtils.fuzzyScoreLowerCase(child.getName().toLowerCase(locale), startPartLower);
                         if (score > 0) {
                             matchedObjects.add(child);
                             scoredMatches.put(child.getName(), score);
