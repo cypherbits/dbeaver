@@ -57,10 +57,14 @@ import org.jkiss.dbeaver.model.sql.semantics.model.expressions.SQLQueryValueTarg
 import org.jkiss.dbeaver.model.sql.semantics.model.expressions.SQLQueryValueTypeCastExpression;
 import org.jkiss.dbeaver.model.sql.semantics.model.programmaticals.*;
 import org.jkiss.dbeaver.model.sql.semantics.model.select.SQLQueryRowsCorrelatedSourceModel;
+import org.jkiss.dbeaver.model.sql.semantics.model.select.SQLQueryRowsCrossJoinModel;
 import org.jkiss.dbeaver.model.sql.semantics.model.select.SQLQueryRowsCteModel;
 import org.jkiss.dbeaver.model.sql.semantics.model.select.SQLQueryRowsLocalTableModel;
+import org.jkiss.dbeaver.model.sql.semantics.model.select.SQLQueryRowsNaturalJoinModel;
 import org.jkiss.dbeaver.model.sql.semantics.model.select.SQLQueryRowsProjectionDistinctModel;
 import org.jkiss.dbeaver.model.sql.semantics.model.select.SQLQueryRowsProjectionModel;
+import org.jkiss.dbeaver.model.sql.semantics.model.select.SQLQueryRowsSetCorrespondingOperationKind;
+import org.jkiss.dbeaver.model.sql.semantics.model.select.SQLQueryRowsSetCorrespondingOperationModel;
 import org.jkiss.dbeaver.model.sql.semantics.model.select.SQLQueryRowsSourceModel;
 import org.jkiss.dbeaver.model.sql.semantics.model.select.SQLQuerySelectionResultColumnSpec;
 import org.jkiss.dbeaver.model.sql.semantics.model.statements.*;
@@ -901,6 +905,52 @@ public class SQLQueryModelRecognizerTest extends DBeaverUnitTest {
         var rowCount = assertColumnBinding(model, sql, "computed.row_count\n");
         Assertions.assertSame(lateralSource, rowCount.source);
         Assertions.assertSame(rowCount.symbol, assertColumnBinding(model, sql, "computed.row_count > 0").symbol);
+    }
+
+    @Test
+    public void recognizesChainedSetOperationTerms() {
+        String unionsAndExcept = "SELECT 1 AS v UNION SELECT 2 AS v UNION ALL SELECT 3 AS v EXCEPT SELECT 4 AS v";
+        SQLQueryModel unionModel = SQLQueryModelRecognizer.recognizeQuery(
+            createContext(new VoidProgressMonitor()), unionsAndExcept);
+        Assertions.assertNotNull(unionModel);
+        var except = Assertions.assertInstanceOf(
+            SQLQueryRowsSetCorrespondingOperationModel.class, unionModel.getQueryModel());
+        Assertions.assertEquals(SQLQueryRowsSetCorrespondingOperationKind.EXCEPT, except.getKind());
+        var unionAll = Assertions.assertInstanceOf(
+            SQLQueryRowsSetCorrespondingOperationModel.class, except.getLeft());
+        Assertions.assertEquals(SQLQueryRowsSetCorrespondingOperationKind.UNION, unionAll.getKind());
+        var union = Assertions.assertInstanceOf(
+            SQLQueryRowsSetCorrespondingOperationModel.class, unionAll.getLeft());
+        Assertions.assertEquals(SQLQueryRowsSetCorrespondingOperationKind.UNION, union.getKind());
+        Assertions.assertEquals(1, except.getRowsDataContext().getColumnsList().size());
+        assertNoSyntaxRecovery(unionModel.getSyntaxNode());
+
+        String intersects = "SELECT 1 AS v INTERSECT SELECT 2 AS v INTERSECT ALL SELECT 3 AS v";
+        SQLQueryModel intersectModel = SQLQueryModelRecognizer.recognizeQuery(
+            createContext(new VoidProgressMonitor()), intersects);
+        Assertions.assertNotNull(intersectModel);
+        var outerIntersect = Assertions.assertInstanceOf(
+            SQLQueryRowsSetCorrespondingOperationModel.class, intersectModel.getQueryModel());
+        Assertions.assertEquals(SQLQueryRowsSetCorrespondingOperationKind.INTERSECT, outerIntersect.getKind());
+        var innerIntersect = Assertions.assertInstanceOf(
+            SQLQueryRowsSetCorrespondingOperationModel.class, outerIntersect.getLeft());
+        Assertions.assertEquals(SQLQueryRowsSetCorrespondingOperationKind.INTERSECT, innerIntersect.getKind());
+        assertNoSyntaxRecovery(intersectModel.getSyntaxNode());
+    }
+
+    @Test
+    public void recognizesChainedJoinTerms() {
+        String sql = "SELECT t1.id FROM t1 JOIN t2 ON t1.id = t2.id LEFT JOIN t3 USING (id) CROSS JOIN t4";
+        SQLQueryModel model = SQLQueryModelRecognizer.recognizeQuery(createContext(new VoidProgressMonitor()), sql);
+        Assertions.assertNotNull(model);
+        var projection = Assertions.assertInstanceOf(SQLQueryRowsProjectionModel.class, model.getQueryModel());
+        var crossJoin = Assertions.assertInstanceOf(SQLQueryRowsCrossJoinModel.class, projection.getFromSource());
+        var usingJoin = Assertions.assertInstanceOf(SQLQueryRowsNaturalJoinModel.class, crossJoin.getLeft());
+        Assertions.assertEquals(List.of("id"), Objects.requireNonNull(usingJoin.getColumnsToJoin()).stream()
+            .map(SQLQuerySymbolEntry::getRawName).toList());
+        var onJoin = Assertions.assertInstanceOf(SQLQueryRowsNaturalJoinModel.class, usingJoin.getLeft());
+        Assertions.assertNotNull(onJoin.getCondition());
+        assertNoSyntaxRecovery(model.getSyntaxNode());
     }
 
     private static void assertNoSyntaxRecovery(@NotNull STMTreeNode node) {
