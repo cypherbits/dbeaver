@@ -1363,17 +1363,14 @@ public abstract class SQLEditorBase extends BaseTextEditor implements
         if (STATS_CATEGORY_SELECTION_STATE.equals(category)) {
             IStatusField field = getStatusField(category);
             if (field != null) {
-                StringBuilder txt = new StringBuilder("Sel: ");
                 ISelection selection = getSelectionProvider().getSelection();
+                String txt = "Sel: ";
                 if (selection instanceof ITextSelection textSelection) {
-                    txt.append(textSelection.getLength()).append(" | ");
-                    if (textSelection.getLength() <= 0) {
-                        txt.append(0);
-                    } else {
-                        txt.append(textSelection.getEndLine() - textSelection.getStartLine() + 1);
-                    }
+                    int length = textSelection.getLength();
+                    int lines = length <= 0 ? 0 : textSelection.getEndLine() - textSelection.getStartLine() + 1;
+                    txt = "Sel: " + length + " | " + lines;
                 }
-                field.setText(txt.toString());
+                field.setText(txt);
             }
         } else {
             super.updateStatusField(category);
