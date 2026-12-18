@@ -1585,19 +1585,13 @@ public class SQLEditorOutlinePage extends ContentOutlinePage implements IContent
             if (dropStatement.getTables() == null || dropStatement.getTables().isEmpty()) {
                 tableNames = SQLConstants.QUESTION;
             } else {
-                StringBuilder sb = new StringBuilder(Math.min(dropStatement.getTables().size(), 1 << 16) * 16);
-                boolean first = true;
+                StringJoiner tableNamesJoiner = new StringJoiner(", ");
                 for (SQLQueryRowsTableDataModel table : dropStatement.getTables()) {
-                    if (table == null || table.getName() == null) {
-                        continue;
+                    if (table != null && table.getName() != null) {
+                        tableNamesJoiner.add(table.getName().getNameString());
                     }
-                    if (!first) {
-                        sb.append(", ");
-                    }
-                    first = false;
-                    sb.append(table.getName().getNameString());
                 }
-                tableNames = sb.toString();
+                tableNames = tableNamesJoiner.toString();
             }
             String nodeName =  "DROP " + (dropStatement.isView() ? "VIEW" : "TABLE")
                 + (dropStatement.getIfExists() ? " IF EXISTS " : " ") + tableNames;
