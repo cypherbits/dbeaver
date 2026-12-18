@@ -142,6 +142,14 @@ public abstract class SQLEditorBase extends BaseTextEditor implements
     private final SQLRuleScanner ruleScanner;
     @Nullable
     private SQLParserContext parserContext;
+    @Nullable
+    private volatile CachedPreferenceStore cachedPreferenceStore;
+
+    private record CachedPreferenceStore(
+        @NotNull DBPDataSource dataSource,
+        @NotNull DBPPreferenceStore store
+    ) {
+    }
     private ProjectionSupport projectionSupport;
     private SQLBackgroundParsingJob backgroundParsingJob;
     private SQLEditorOutlinePage outlinePage;
@@ -334,11 +342,21 @@ public abstract class SQLEditorBase extends BaseTextEditor implements
         if (this instanceof DBPDataSourceContainerProvider) {
             DBPDataSourceContainer container = ((DBPDataSourceContainerProvider) this).getDataSourceContainer();
             if (container != null) {
+                this.cachedPreferenceStore = null;
                 return container.getPreferenceStore();
             }
         }
         DBPDataSource dataSource = getDataSource();
-        return dataSource == null ? DBWorkbench.getPlatform().getPreferenceStore() : dataSource.getContainer().getPreferenceStore();
+        if (dataSource == null) {
+            this.cachedPreferenceStore = null;
+            return DBWorkbench.getPlatform().getPreferenceStore();
+        }
+        CachedPreferenceStore cached = this.cachedPreferenceStore;
+        if (cached == null || cached.dataSource() != dataSource) {
+            cached = new CachedPreferenceStore(dataSource, dataSource.getContainer().getPreferenceStore());
+            this.cachedPreferenceStore = cached;
+        }
+        return cached.store();
     }
 
     @Override
