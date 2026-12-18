@@ -1124,6 +1124,39 @@ public class SQLScriptParserTest extends DBeaverUnitTest {
     }
 
     @Test
+    public void smartModeContinuationRespectsKeywordBoundariesAndLeadingWhitespace() throws DBException {
+        assertSmartQueryTexts("select 1\n\nselect 2", "select 1", "select 2");
+        assertSmartQueryTexts("select 1\n\n \t\r\nSeLeCt 2", "select 1", "SeLeCt 2");
+        assertSmartQueryTexts("select 1\n\nSELECT$1", "select 1", "SELECT$1");
+
+        // Identifier-like words are not statement-start tokens, so they remain continuations of the previous query.
+        assertSmartQueryTexts("select 1\n\nSELECT_x 2", "select 1\n\nSELECT_x 2");
+        assertSmartQueryTexts("select 1\n\nSELECT1 2", "select 1\n\nSELECT1 2");
+    }
+
+    @Test
+    public void smartModeContinuationFallsBackForLiteralPrefixesAndNonLetterStarts() throws DBException {
+        // These literal prefixes must still be classified by the lexer and keep the original continuation behavior.
+        assertSmartQueryTexts("select 1\n\nN'abc'", "select 1\n\nN'abc'");
+        assertSmartQueryTexts("select 1\n\nn'abc'", "select 1\n\nn'abc'");
+        assertSmartQueryTexts("select 1\n\nB'01'", "select 1\n\nB'01'");
+        assertSmartQueryTexts("select 1\n\nX'AB'", "select 1\n\nX'AB'");
+
+        assertSmartQueryTexts("select 1\n\n-- c\nselect 2", "select 1", "-- c\nselect 2");
+        assertSmartQueryTexts("select 1\n\n/* c */ select 2", "select 1", "/* c */ select 2");
+        assertSmartQueryTexts("select 1\n\n\fselect 2", "select 1", "select 2");
+    }
+
+    private void assertSmartQueryTexts(@NotNull String script, @NotNull String... expectedTexts) throws DBException {
+        SQLParserContext context = createParserContext(setDialect(POSTGRESQL_DIALECT_NAME), script);
+        context.getSyntaxManager().setStatementDelimiterMode(ModelPreferences.SQLScriptStatementDelimiterMode.SMART);
+        List<SQLScriptElement> elements = SQLScriptParser.extractScriptQueries(
+            context, 0, script.length(), true, false, false, false
+        );
+        Assertions.assertEquals(List.of(expectedTexts), elements.stream().map(SQLScriptElement::getText).toList());
+    }
+
+    @Test
     public void extractSqlServerBatchDelimiterAfterTerminatedStatement() throws DBException {
         String script = "select 1;\n  GO\nselect 2\nGO -- final batch";
         List<SQLQuery> queries = extractWithBatchSeparators(script);
