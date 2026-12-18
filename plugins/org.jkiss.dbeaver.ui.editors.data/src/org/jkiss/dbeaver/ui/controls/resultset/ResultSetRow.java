@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2010-2025 DBeaver Corp and others
+ * Copyright (C) 2010-2026 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -24,6 +24,7 @@ import org.jkiss.dbeaver.model.data.DBDAttributeBinding;
 import org.jkiss.dbeaver.model.data.DBDValueRow;
 
 import java.util.Collection;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.Map;
 
@@ -36,7 +37,9 @@ public class ResultSetRow implements DBDValueRow {
     public static final byte STATE_ADDED = 2;
     public static final byte STATE_REMOVED = 3;
 
-    private final Map<DBDAttributeBinding, Object> changes = new HashMap<>();
+    // Allocated lazily: most rows are never modified, so avoid a HashMap per row
+    private static final Map<DBDAttributeBinding, Object> NO_CHANGES = Collections.emptyMap();
+    private Map<DBDAttributeBinding, Object> changes = NO_CHANGES;
 
     public static class ColorInfo {
         @Nullable
@@ -118,6 +121,9 @@ public class ResultSetRow implements DBDValueRow {
     }
 
     public void addChange(@NotNull DBDAttributeBinding attr, @Nullable Object oldValue) {
+        if (changes == NO_CHANGES) {
+            changes = new HashMap<>();
+        }
         changes.put(attr, oldValue);
     }
 
@@ -133,13 +139,15 @@ public class ResultSetRow implements DBDValueRow {
     }
 
     public void clearChange(@NotNull DBDAttributeBinding attr) {
-        changes.remove(attr);
-        // We reset entire row changes. Cleanup all references on the same top attribute
-        changes.entrySet().removeIf(entry -> attr.equals(entry.getValue()));
+        if (!changes.isEmpty()) {
+            changes.remove(attr);
+            // We reset entire row changes. Cleanup all references on the same top attribute
+            changes.entrySet().removeIf(entry -> attr.equals(entry.getValue()));
+        }
     }
 
     public void clearChanges() {
-        changes.clear();
+        changes = NO_CHANGES;
     }
 
     void release() {
