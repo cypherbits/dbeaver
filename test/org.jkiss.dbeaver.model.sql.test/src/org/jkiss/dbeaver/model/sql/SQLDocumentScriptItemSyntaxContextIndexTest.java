@@ -25,6 +25,9 @@ import org.jkiss.junit.DBeaverUnitTest;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 
+import java.lang.reflect.Array;
+import java.lang.reflect.Field;
+
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
@@ -80,6 +83,39 @@ public class SQLDocumentScriptItemSyntaxContextIndexTest extends DBeaverUnitTest
         Assertions.assertSame(afterClear, lookup(context, 4));
     }
 
+    @Test
+    public void tokenIndexRejectsNegativeOldLength() {
+        SQLDocumentScriptItemSyntaxContext context = createContext();
+        SQLQuerySymbolEntry entry = token(2);
+        context.registerToken(10, entry);
+
+        Assertions.assertThrows(UnsupportedOperationException.class, () -> context.applyDelta(0, -1, 0));
+        Assertions.assertEquals(100, context.length());
+        Assertions.assertSame(entry, lookup(context, 10));
+    }
+
+    @Test
+    public void tokenIndexAllocatesArraysLazilyAndReleasesThemOnClear() throws Exception {
+        SQLDocumentScriptItemSyntaxContext lazy = createContext();
+        Assertions.assertEquals(0, arrayLength(lazy, "offsets"));
+        Assertions.assertEquals(0, arrayLength(lazy, "tokens"));
+
+        for (int i = 0; i < 100; i++) {
+            lazy.registerToken(i * 2, token(2));
+        }
+        Assertions.assertTrue(arrayLength(lazy, "offsets") >= 100);
+        Assertions.assertTrue(arrayLength(lazy, "tokens") >= 100);
+
+        lazy.clear();
+        Assertions.assertEquals(0, arrayLength(lazy, "offsets"));
+        Assertions.assertEquals(0, arrayLength(lazy, "tokens"));
+        Assertions.assertNull(lazy.findToken(10));
+
+        SQLQuerySymbolEntry reused = token(2);
+        lazy.registerToken(10, reused);
+        Assertions.assertSame(reused, lookup(lazy, 10));
+    }
+
     private static SQLDocumentScriptItemSyntaxContext createContext() {
         return new SQLDocumentScriptItemSyntaxContext(0, "", mock(SQLQueryModel.class), 100);
     }
@@ -93,5 +129,11 @@ public class SQLDocumentScriptItemSyntaxContextIndexTest extends DBeaverUnitTest
     private static SQLQuerySymbolEntry lookup(SQLDocumentScriptItemSyntaxContext context, int offset) {
         SQLTokenEntryAtOffset result = context.findToken(offset);
         return result == null ? null : result.entry;
+    }
+
+    private static int arrayLength(SQLDocumentScriptItemSyntaxContext context, String fieldName) throws Exception {
+        Field field = SQLDocumentScriptItemSyntaxContext.class.getDeclaredField(fieldName);
+        field.setAccessible(true);
+        return Array.getLength(field.get(context));
     }
 }

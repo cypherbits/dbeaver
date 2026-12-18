@@ -26,12 +26,15 @@ import java.util.List;
 
 public class SQLDocumentScriptItemSyntaxContext {
     private static final Log log = Log.getLog(SQLDocumentScriptItemSyntaxContext.class);
+    private static final int[] EMPTY_OFFSETS = new int[0];
+    private static final SQLQuerySymbolEntry[] EMPTY_TOKENS = new SQLQuerySymbolEntry[0];
+    private static final int INITIAL_CAPACITY = 16;
     @NotNull
     private final Object lock = new Object();
     @NotNull
-    private int[] offsets = new int[16];
+    private int[] offsets = EMPTY_OFFSETS;
     @NotNull
-    private SQLQuerySymbolEntry[] tokens = new SQLQuerySymbolEntry[16];
+    private SQLQuerySymbolEntry[] tokens = EMPTY_TOKENS;
     private int size = 0;
     private boolean sorted = true;
     @NotNull
@@ -171,7 +174,7 @@ public class SQLDocumentScriptItemSyntaxContext {
     public void registerToken(int offset, @NotNull SQLQuerySymbolEntry token) {
         synchronized (this.lock) {
             if (this.size == this.offsets.length) {
-                int newCapacity = this.offsets.length * 2;
+                int newCapacity = this.offsets.length == 0 ? INITIAL_CAPACITY : this.offsets.length * 2;
                 this.offsets = Arrays.copyOf(this.offsets, newCapacity);
                 this.tokens = Arrays.copyOf(this.tokens, newCapacity);
             }
@@ -191,6 +194,9 @@ public class SQLDocumentScriptItemSyntaxContext {
                 // TODO remove the affected fragment and apply offset for the rest
                 throw new UnsupportedOperationException();
             }
+            if (oldLength < 0) {
+                throw new UnsupportedOperationException("Negative old length not supported at the moment");
+            }
             if (newLength < 0) {
                 throw new UnsupportedOperationException("Negative delta not supported at the moment");
             }
@@ -206,7 +212,8 @@ public class SQLDocumentScriptItemSyntaxContext {
 
     public void clear() {
         synchronized (this.lock) {
-            Arrays.fill(this.tokens, 0, this.size, null);
+            this.offsets = EMPTY_OFFSETS;
+            this.tokens = EMPTY_TOKENS;
             this.size = 0;
             this.sorted = true;
         }
