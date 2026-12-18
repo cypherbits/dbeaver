@@ -461,15 +461,30 @@ public class SQLScriptContext implements DBCScriptContext {
 
     @Nullable
     private volatile NormalizedNameCache normalizedVarNameCache;
+    @Nullable
+    private volatile NormalizedNameCache previousNormalizedNameCache;
+
+    private NormalizedNameCache getNormalizedNameCache(@Nullable DBPDataSource dataSource) {
+        NormalizedNameCache cache = this.normalizedVarNameCache;
+        if (cache != null && cache.dataSource == dataSource) {
+            return cache;
+        }
+        NormalizedNameCache previous = this.previousNormalizedNameCache;
+        if (previous != null && previous.dataSource == dataSource) {
+            this.normalizedVarNameCache = previous;
+            this.previousNormalizedNameCache = cache;
+            return previous;
+        }
+        cache = new NormalizedNameCache(dataSource);
+        this.previousNormalizedNameCache = this.normalizedVarNameCache;
+        this.normalizedVarNameCache = cache;
+        return cache;
+    }
 
     private String getNormalizedVarName(String name) {
         DBCExecutionContext executionContext = contextProvider.getExecutionContext();
         DBPDataSource dataSource = executionContext == null ? null : executionContext.getDataSource();
-        NormalizedNameCache cache = this.normalizedVarNameCache;
-        if (cache == null || cache.dataSource != dataSource) {
-            cache = new NormalizedNameCache(dataSource);
-            this.normalizedVarNameCache = cache;
-        }
+        NormalizedNameCache cache = getNormalizedNameCache(dataSource);
         String cached = cache.names.get(name);
         if (cached != null) {
             return cached;
@@ -482,7 +497,11 @@ public class SQLScriptContext implements DBCScriptContext {
         }
         String normalized = !unquoted.equals(name) ? unquoted : name.toUpperCase(Locale.ROOT);
         if (cache.names.size() < NORMALIZED_VAR_NAME_CACHE_LIMIT) {
-            cache.names.put(name, normalized);
+            synchronized (cache.names) {
+                if (cache.names.size() < NORMALIZED_VAR_NAME_CACHE_LIMIT) {
+                    cache.names.put(name, normalized);
+                }
+            }
         }
         return normalized;
     }
